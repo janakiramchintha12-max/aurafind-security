@@ -1,3 +1,10 @@
+FROM node:20-alpine AS frontend-build
+WORKDIR /dashboard
+COPY dashboard/package*.json ./
+RUN npm install
+COPY dashboard/ ./
+RUN npm run build
+
 FROM python:3.11-slim
 WORKDIR /app
 
@@ -9,8 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend code and pre-compiled frontend assets
+# Copy backend code and freshly compiled frontend assets
 COPY backend/ /app/backend/
+COPY --from=frontend-build /dashboard/dist /app/backend/dashboard_dist
 WORKDIR /app/backend
 
 ENV PYTHONPATH="/app/backend"

@@ -20,4 +20,5 @@ aurafind_prefs.xml
 *.jks
 *.apk
 secrets/
+.venv-mac/
 

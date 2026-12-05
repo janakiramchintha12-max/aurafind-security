@@ -1,3 +1,4 @@
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.database.session import get_db
@@ -13,7 +14,7 @@ router = APIRouter()
 def normalize_email(value: str) -> str:
     return value.strip().casefold()
 
-def get_identifier(email: str | None, username: str | None) -> str:
+def get_identifier(email: Optional[str], username: Optional[str]) -> str:
     identifier = username if username is not None else email
     if not identifier or not identifier.strip():
         raise HTTPException(
