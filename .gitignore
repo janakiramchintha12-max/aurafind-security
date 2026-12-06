@@ -21,4 +21,5 @@ aurafind_prefs.xml
 *.apk
 secrets/
 .venv-mac/
+.git-credentials
 
