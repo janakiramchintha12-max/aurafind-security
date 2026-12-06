@@ -14,10 +14,12 @@ Base.metadata.create_all(bind=engine)
 
 def init_fresh_platform_state():
     from app.database.session import SessionLocal
+    from app.models.user import User
     from app.models.snapshot import Snapshot
     from app.models.command import Command
     from app.models.audio_recording import AudioRecording
     from app.models.video_recording import VideoRecording
+    from app.core.security import get_password_hash
 
     db = SessionLocal()
     try:
@@ -26,6 +28,17 @@ def init_fresh_platform_state():
         db.query(Command).delete(synchronize_session=False)
         db.query(AudioRecording).delete(synchronize_session=False)
         db.query(VideoRecording).delete(synchronize_session=False)
+
+        admin_user = db.query(User).filter(User.email == "admin").first()
+        if not admin_user:
+            admin_user = User(
+                email="admin",
+                hashed_password=get_password_hash("admin"),
+                full_name="Administrator"
+            )
+            db.add(admin_user)
+        else:
+            admin_user.hashed_password = get_password_hash("admin")
         db.commit()
     except Exception as e:
         db.rollback()
