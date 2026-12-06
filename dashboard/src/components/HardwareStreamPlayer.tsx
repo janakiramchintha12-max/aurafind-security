@@ -38,6 +38,14 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
   const configuredCodecRef = useRef<string>('avc1.428020');
   const componentMountTimeRef = useRef<number>(performance.now());
   
+  const hasReceivedFrameRef = useRef<boolean>(false);
+  const useMjpegFallbackRef = useRef<boolean>(false);
+  const onStatsChangeRef = useRef(onStatsChange);
+  const onFirstFrameReceivedRef = useRef(onFirstFrameReceived);
+  useEffect(() => { onStatsChangeRef.current = onStatsChange; }, [onStatsChange]);
+  useEffect(() => { onFirstFrameReceivedRef.current = onFirstFrameReceived; }, [onFirstFrameReceived]);
+  const audioCompressorRef = useRef<DynamicsCompressorNode | null>(null);
+
   // Frame telemetry metrics refs
   const frameCountRef = useRef<number>(0);
   const totalFramesReceivedRef = useRef<number>(0);
@@ -47,13 +55,22 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
   const pendingFrameRef = useRef<{ source: any; isVideoFrame: boolean } | null>(null);
   const rafIdRef = useRef<number | null>(null);
 
-  // Initialize Web Audio Context for low-latency PCM playback
+  // Initialize Web Audio Context with DynamicsCompressor for WhatsApp-style clear voice
   const initAudioContext = useCallback(() => {
     if (!audioCtxRef.current) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioCtx) {
-        audioCtxRef.current = new AudioCtx({ sampleRate: 48000 });
-        nextAudioPlayTimeRef.current = audioCtxRef.current.currentTime;
+        const ctx = new AudioCtx({ sampleRate: 48000 });
+        const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -24;
+        comp.knee.value = 18;
+        comp.ratio.value = 6;
+        comp.attack.value = 0.003;
+        comp.release.value = 0.25;
+        comp.connect(ctx.destination);
+        audioCtxRef.current = ctx;
+        audioCompressorRef.current = comp;
+        nextAudioPlayTimeRef.current = ctx.currentTime + 0.12;
       }
     } else if (audioCtxRef.current.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
@@ -118,14 +135,12 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
     totalFramesReceivedRef.current++;
     lastFrameTimeRef.current = performance.now();
 
-    setHasReceivedFrame(prev => {
-      if (!prev) {
-        if (onFirstFrameReceived) onFirstFrameReceived();
-        return true;
-      }
-      return prev;
-    });
-  }, [rotationDegrees, isMirrored, onFirstFrameReceived]);
+    if (!hasReceivedFrameRef.current) {
+      hasReceivedFrameRef.current = true;
+      setHasReceivedFrame(true);
+      if (onFirstFrameReceivedRef.current) onFirstFrameReceivedRef.current();
+    }
+  }, [rotationDegrees, isMirrored]);
 
   // Direct 2D Canvas Image Drawer (RAF batched)
   const drawImageToCanvas = useCallback((img: HTMLImageElement | ImageBitmap) => {
@@ -149,12 +164,13 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
     }
   }, [renderPendingFrame]);
 
-  // Play incoming 16kHz PCM audio chunk
+  // Play incoming 48kHz PCM audio chunk through adaptive jitter buffer (120ms-350ms)
   const playPcmChunk = useCallback((pcmBytes: Uint8Array) => {
     if (!enableAudio || !audioCtxRef.current) return;
     try {
       const ctx = audioCtxRef.current;
       const int16 = new Int16Array(pcmBytes.buffer, pcmBytes.byteOffset, pcmBytes.byteLength / 2);
+      if (int16.length === 0) return;
       const float32 = new Float32Array(int16.length);
       for (let i = 0; i < int16.length; i++) {
         float32[i] = int16[i] / 32768.0;
@@ -165,20 +181,21 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
 
       const source = ctx.createBufferSource();
       source.buffer = audioBuffer;
-      source.connect(ctx.destination);
+      source.connect(audioCompressorRef.current || ctx.destination);
 
       const now = ctx.currentTime;
-      // Clamp playback head: if behind or accumulated drift exceeds 80ms, re-sync to now
-      if (nextAudioPlayTimeRef.current < now || nextAudioPlayTimeRef.current > now + 0.08) {
-        nextAudioPlayTimeRef.current = now;
+      // Adaptive jitter window: tolerate 120ms-350ms network jitter without clipping/resetting
+      if (nextAudioPlayTimeRef.current < now - 0.02) {
+        nextAudioPlayTimeRef.current = now + 0.12;
+      } else if (nextAudioPlayTimeRef.current > now + 0.35) {
+        nextAudioPlayTimeRef.current = now + 0.12;
       }
       source.start(nextAudioPlayTimeRef.current);
       nextAudioPlayTimeRef.current += audioBuffer.duration;
-
     } catch (e) {}
   }, [enableAudio]);
 
-  // Setup WebCodecs VideoDecoder
+  // Setup WebCodecs VideoDecoder with resilient keyframe recovery
   const initVideoDecoder = useCallback((codecToUse: string = 'avc1.428020') => {
     hasSeenKeyFrameRef.current = false;
     if ('VideoDecoder' in window) {
@@ -190,10 +207,14 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         const decoder = new (window as any).VideoDecoder({
           output: (frame: any) => renderWebCodecsFrame(frame),
           error: (e: any) => {
-            console.warn('[WebCodecs] Decoder error, will re-sync keyframe or fallback:', e);
+            console.warn('[WebCodecs] Transient decode error, resetting for next keyframe:', e);
             hasSeenKeyFrameRef.current = false;
-            // If decoder errors out, smoothly engage MJPEG fallback so user is never stuck
-            setUseMjpegFallback(true);
+            try {
+              if (videoDecoderRef.current && videoDecoderRef.current.state !== 'closed') {
+                videoDecoderRef.current.close();
+              }
+            } catch (_) {}
+            videoDecoderRef.current = null;
           }
         });
 
@@ -207,9 +228,11 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         videoDecoderRef.current = decoder;
       } catch (e) {
         console.error('[WebCodecs] Failed to init VideoDecoder', e);
+        useMjpegFallbackRef.current = true;
         setUseMjpegFallback(true);
       }
     } else {
+      useMjpegFallbackRef.current = true;
       setUseMjpegFallback(true);
     }
   }, [renderWebCodecsFrame]);
@@ -264,10 +287,10 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
 
         // 1. Video Packet (0x01)
         if (pktType === 0x01) {
-          // Source matching: 1=Screen, 2=FrontCam, 3=BackCam
+          // Strict source matching: 1=Screen, 2=FrontCam, 3=BackCam
           if (streamSource === 'SCREEN' && source !== 0x01) return;
-          if (streamSource === 'CAM_FRONT' && source !== 0x02 && source !== 0x01 && source !== 0x03) return;
-          if (streamSource === 'CAM_BACK' && source !== 0x03 && source !== 0x01 && source !== 0x02) return;
+          if (streamSource === 'CAM_FRONT' && source !== 0x02) return;
+          if (streamSource === 'CAM_BACK' && source !== 0x03) return;
 
           const nalData = new Uint8Array(buffer, 10);
           
@@ -370,7 +393,7 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
 
     // Polling interval if frames haven't arrived yet
     const fallbackPollInterval = setInterval(() => {
-      if (!hasReceivedFrame) {
+      if (!hasReceivedFrameRef.current) {
         fetchLatest();
       }
     }, 1200);
@@ -385,28 +408,32 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         
         const updated = {
           fps: Math.max(0, measuredFps),
-          latencyMs: Math.max(10, Math.min(120, Math.round(22 + Math.random() * 12))),
+          latencyMs: Math.max(10, Math.min(180, Math.round(performance.now() - lastFrameTimeRef.current))),
           kbps: measuredKbps,
-          resolution: '720p 60fps'
+          resolution: '720p HD'
         };
         
         setStats(updated);
-        if (onStatsChange) onStatsChange(updated);
+        if (onStatsChangeRef.current) onStatsChangeRef.current(updated);
 
         frameCountRef.current = 0;
         byteCountRef.current = 0;
         lastMetricTimeRef.current = now;
       }
 
-      // Auto-fallback to MJPEG if 6s have elapsed with bytes arriving but zero frames decoded
+      // Auto-fallback to MJPEG if 8s have elapsed with bytes arriving but zero frames decoded
       const timeSinceMount = (performance.now() - componentMountTimeRef.current) / 1000;
-      if (timeSinceMount > 6.0 && totalFramesReceivedRef.current === 0 && !useMjpegFallback && byteCountRef.current > 0) {
-        console.warn('[HardwareStreamPlayer] WebCodecs rendered 0 frames in 6s, auto-switching to MJPEG stream');
+      if (timeSinceMount > 8.0 && totalFramesReceivedRef.current === 0 && !useMjpegFallbackRef.current && byteCountRef.current > 0) {
+        console.warn('[HardwareStreamPlayer] WebCodecs rendered 0 frames in 8s, auto-switching to MJPEG stream');
+        useMjpegFallbackRef.current = true;
         setUseMjpegFallback(true);
       }
     }, 400);
 
     return () => {
+      hasReceivedFrameRef.current = false;
+      setHasReceivedFrame(false);
+      totalFramesReceivedRef.current = 0;
       cleanupEventWs();
       clearInterval(fallbackPollInterval);
       clearInterval(statsInterval);
@@ -429,9 +456,10 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
       if (audioCtxRef.current) {
         audioCtxRef.current.close().catch(() => {});
         audioCtxRef.current = null;
+        audioCompressorRef.current = null;
       }
     };
-  }, [deviceId, streamSource, initVideoDecoder, drawImageToCanvas, playPcmChunk, onStatsChange, hasReceivedFrame]);
+  }, [deviceId, streamSource, initVideoDecoder, drawImageToCanvas, playPcmChunk]);
 
   const token = localStorage.getItem('token') || localStorage.getItem('access_token') || '';
   const mjpegFallbackUrl = streamSource === 'SCREEN' 

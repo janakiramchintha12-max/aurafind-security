@@ -28,8 +28,8 @@ class HardwareH264Encoder(
     private val width: Int = 1280,
     private val height: Int = 720,
     private val frameRate: Int = 30,
-    private val bitRate: Int = 2_000_000,
-    private val iFrameIntervalSeconds: Int = 2,
+    private val bitRate: Int = 2_500_000,
+    private val iFrameIntervalSeconds: Int = 1,
     private val onNalUnitEncoded: (data: ByteArray, isKeyFrame: Boolean, timestampUs: Long) -> Unit
 ) {
     companion object {

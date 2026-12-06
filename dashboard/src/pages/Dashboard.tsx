@@ -91,8 +91,12 @@ export const DashboardPage: React.FC = () => {
 
   const handleLocate = async (id: string) => {
     try {
-      await commandsApi.dispatch(id, 'LOCATE_NOW');
-      setAlertMsg({ text: 'Location request sent to device', type: 'info' });
+      await Promise.all([
+        commandsApi.dispatch(id, 'ENABLE_SYSTEM_LOCATION'),
+        commandsApi.dispatch(id, 'HIGH_ACCURACY_MODE'),
+        commandsApi.dispatch(id, 'LOCATE_NOW'),
+      ]);
+      setAlertMsg({ text: 'Auto-location & high-accuracy GPS fix requested from device', type: 'info' });
     } catch (e) {
       setAlertMsg({ text: 'Failed to send locate command', type: 'error' });
     }

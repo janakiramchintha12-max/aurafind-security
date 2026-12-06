@@ -280,6 +280,19 @@ async def websocket_endpoint(
                     data = await websocket.receive_text()
                     if data == "ping":
                         await websocket.send_text("pong")
+                    else:
+                        import json as _json
+                        try:
+                            msg = _json.loads(data)
+                            if isinstance(msg, dict) and msg.get("device_id") and msg.get("type") in {
+                                "WEBRTC_OFFER", "WEBRTC_ICE", "REQUEST_KEYFRAME", "SWITCH_CAMERA"
+                            }:
+                                await manager.send_command_to_device(msg["device_id"], {
+                                    **msg,
+                                    "from_user_id": user_id,
+                                })
+                        except Exception:
+                            pass
             except (WebSocketDisconnect, Exception):
                 manager.disconnect_user(websocket, user_id)
 
@@ -299,6 +312,7 @@ async def websocket_endpoint(
                     db.close()
                     await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                     return
+            owner_user_id = device.user_id
             try:
                 db.close()
             except Exception:
@@ -310,6 +324,17 @@ async def websocket_endpoint(
                     data = await websocket.receive_text()
                     if data == "ping":
                         await websocket.send_text("pong")
+                    else:
+                        import json as _json
+                        try:
+                            msg = _json.loads(data)
+                            if isinstance(msg, dict) and msg.get("type") in {"WEBRTC_ANSWER", "WEBRTC_ICE"}:
+                                await manager.send_to_user(owner_user_id, {
+                                    **msg,
+                                    "device_id": device_id,
+                                })
+                        except Exception:
+                            pass
             except (WebSocketDisconnect, Exception):
                 manager.disconnect_device(device_id)
         else:

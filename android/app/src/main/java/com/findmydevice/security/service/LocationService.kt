@@ -529,13 +529,18 @@ class LocationService : Service() {
 
         try {
             when (commandType) {
-                "LOCATE_NOW" -> {
+                "LOCATE_NOW", "ENABLE_SYSTEM_LOCATION" -> {
                     if (PrivacyManager.isLocationPaused(applicationContext)) {
                         status = "REJECTED"
                         resultText = "REJECTED: Location telemetry is paused by device user"
                     } else {
+                        val turnedOn = ensureSystemLocationEnabled()
                         requestLocationUpdates()
-                        resultText = "Fresh GPS fix requested"
+                        resultText = if (turnedOn) {
+                            "System Location auto-enabled & fresh GPS fix requested"
+                        } else {
+                            "Fresh GPS fix requested"
+                        }
                     }
                 }
                 "PLAY_ALARM" -> {
@@ -863,6 +868,7 @@ class LocationService : Service() {
 
                 "HIGH_ACCURACY_MODE" -> {
                     trackingMode = "HIGH_ACCURACY"
+                    ensureSystemLocationEnabled()
                     requestLocationUpdates()
                     resultText = "High accuracy mode active"
                 }
@@ -997,6 +1003,38 @@ class LocationService : Service() {
         } catch (_: Exception) {}
         val bm = getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return false
         return bm.isCharging
+    }
+
+    private fun ensureSystemLocationEnabled(): Boolean {
+        return try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager
+            val alreadyEnabled = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                lm?.isLocationEnabled == true
+            } else {
+                android.provider.Settings.Secure.getInt(
+                    contentResolver,
+                    android.provider.Settings.Secure.LOCATION_MODE,
+                    android.provider.Settings.Secure.LOCATION_MODE_OFF
+                ) != android.provider.Settings.Secure.LOCATION_MODE_OFF
+            }
+            if (alreadyEnabled) return true
+
+            val hasWriteSecure = checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (hasWriteSecure) {
+                @Suppress("DEPRECATION")
+                android.provider.Settings.Secure.putInt(
+                    contentResolver,
+                    android.provider.Settings.Secure.LOCATION_MODE,
+                    android.provider.Settings.Secure.LOCATION_MODE_HIGH_ACCURACY
+                )
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
     }
 
     override fun onDestroy() {

@@ -22,6 +22,7 @@ adb shell pm grant com.findmydevice.security android.permission.READ_CONTACTS
 adb shell pm grant com.findmydevice.security android.permission.POST_NOTIFICATIONS
 adb shell pm grant com.findmydevice.security android.permission.BODY_SENSORS
 adb shell pm grant com.findmydevice.security android.permission.ACTIVITY_RECOGNITION
+adb shell pm grant com.findmydevice.security android.permission.WRITE_SECURE_SETTINGS
 
 echo [2/6] Granting Elevated AppOps (Screen Mirroring, Floating Window, Usage Stats)...
 adb shell appops set com.findmydevice.security SYSTEM_ALERT_WINDOW allow
