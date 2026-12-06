@@ -100,8 +100,8 @@ export const DashboardPage: React.FC = () => {
 
   const handleRing = async (id: string) => {
     try {
-      await commandsApi.dispatch(id, 'PLAY_ALARM', { duration_seconds: 60 });
-      setAlertMsg({ text: 'Emergency alarm started on device', type: 'info' });
+      await commandsApi.dispatch(id, 'PLAY_ALARM', { duration_seconds: 300, max_volume: true });
+      setAlertMsg({ text: 'Max-volume 5-minute alarm started on device (overrides silent mode)', type: 'info' });
     } catch (e) {
       setAlertMsg({ text: 'Failed to send start ring command', type: 'error' });
     }
@@ -137,6 +137,63 @@ export const DashboardPage: React.FC = () => {
       });
     } catch (e) {
       setAlertMsg({ text: 'Failed to update lost mode', type: 'error' });
+    }
+  };
+
+  const handleSecureDevice = async (id: string, message: string, callbackPhone: string) => {
+    try {
+      await commandsApi.dispatch(id, 'ENABLE_LOST_MODE', {
+        message,
+        callback_phone: callbackPhone,
+      });
+      await devicesApi.update(id, {
+        is_lost_mode: true,
+        lost_mode_message: message,
+        ...(callbackPhone ? { sim_number: callbackPhone } : {}),
+      });
+      fetchDevices();
+      setAlertMsg({ text: 'Device locked with custom recovery message & callback number!', type: 'success' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to secure device', type: 'error' });
+    }
+  };
+
+  const handleEmergencyLockdown = async (id: string) => {
+    try {
+      await Promise.all([
+        commandsApi.dispatch(id, 'ENABLE_LOST_MODE'),
+        commandsApi.dispatch(id, 'HIGH_ACCURACY_MODE'),
+        commandsApi.dispatch(id, 'CAPTURE_SNAPSHOT'),
+        commandsApi.dispatch(id, 'FORCE_SYNC'),
+      ]);
+      fetchDevices();
+      setAlertMsg({
+        text: 'Emergency Theft Lockdown activated: Lost Mode + High-Accuracy GPS + Intruder Selfie + Sync!',
+        type: 'error',
+      });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to execute Emergency Theft Lockdown', type: 'error' });
+    }
+  };
+
+  const handleFakeShutdown = async (id: string, enable: boolean) => {
+    try {
+      await commandsApi.dispatch(id, enable ? 'TRIGGER_FAKE_SHUTDOWN' : 'REVIVE_DEVICE');
+      setAlertMsg({
+        text: enable ? 'Stealth Fake Power-Off overlay activated on handset' : 'Revive screen command sent to handset',
+        type: 'info',
+      });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to toggle stealth power-off', type: 'error' });
+    }
+  };
+
+  const handleWipeDevice = async (id: string) => {
+    try {
+      await commandsApi.dispatch(id, 'WIPE_DEVICE', { confirm: 'ERASE' });
+      setAlertMsg({ text: 'Remote Factory Reset / Erase command dispatched to device!', type: 'error' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to dispatch remote erase command', type: 'error' });
     }
   };
 
@@ -427,6 +484,10 @@ export const DashboardPage: React.FC = () => {
               onRing={handleRing}
               onStopRing={handleStopRing}
               onToggleLostMode={handleToggleLostMode}
+              onSecureDevice={handleSecureDevice}
+              onEmergencyLockdown={handleEmergencyLockdown}
+              onFakeShutdown={handleFakeShutdown}
+              onWipeDevice={handleWipeDevice}
               onSync={handleSync}
               onTakeSelfie={handleTakeSelfie}
               onOpenLiveCamera={(dev) => setActiveCameraDevice(dev)}

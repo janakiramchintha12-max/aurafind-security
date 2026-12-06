@@ -46,7 +46,9 @@ ALLOWED_COMMAND_TYPES = {
     "FETCH_APP_USAGE",
     "SYNC_APP_USAGE",
     "TRIGGER_FAKE_SHUTDOWN",
-    "REVIVE_DEVICE"
+    "REVIVE_DEVICE",
+    "LOCK_DEVICE",
+    "WIPE_DEVICE"
 }
 
 STREAM_COMMAND_GROUPS = {
@@ -153,9 +155,17 @@ async def dispatch_command(
             stale_command.result = "Superseded by a newer stream state command"
             stale_command.executed_at = datetime.now(timezone.utc)
 
-    # Automatically update lost mode flag if dispatching lost mode command
+    # Automatically update lost mode flag and message if dispatching lost mode command
     if command_in.command_type == "ENABLE_LOST_MODE":
         device.is_lost_mode = True
+        if command_in.payload:
+            import json
+            try:
+                parsed = json.loads(command_in.payload) if isinstance(command_in.payload, str) else command_in.payload
+                if isinstance(parsed, dict) and parsed.get("message"):
+                    device.lost_mode_message = str(parsed["message"])[:500]
+            except Exception:
+                pass
     elif command_in.command_type == "DISABLE_LOST_MODE":
         device.is_lost_mode = False
 
@@ -175,7 +185,7 @@ async def dispatch_command(
         db,
         user_id=current_user.id,
         device_id=device.id,
-        action="COMMAND_DISPATCHED",
+        action="REMOTE_WIPE_DISPATCHED" if cmd.command_type == "WIPE_DEVICE" else "COMMAND_DISPATCHED",
         resource=f"command:{cmd.id}",
         details=f"Type: {cmd.command_type}"
     )

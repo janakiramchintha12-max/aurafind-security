@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Power, Smartphone, Battery, BatteryCharging, Wifi, WifiOff, Radio, MapPin, Bell, BellOff, RefreshCw, ChevronRight, Lock, AlertTriangle, Camera, Phone, Shield, FileText, Edit3, Save, X, Tv, QrCode, CheckCircle2, Zap, MessageSquare } from 'lucide-react';
+import { Power, Smartphone, Battery, BatteryCharging, Wifi, WifiOff, Radio, MapPin, Bell, BellOff, ChevronRight, Lock, AlertTriangle, Camera, Phone, Shield, Edit3, Save, X, Tv, QrCode, CheckCircle2, Zap, MessageSquare, Navigation, Copy, Check, Trash2, ShieldAlert, EyeOff } from 'lucide-react';
 import { Device } from '../types';
 import { devicesApi, commandsApi } from '../services/api';
 
@@ -10,6 +10,10 @@ interface DeviceCardProps {
   onRing: (deviceId: string) => void;
   onStopRing: (deviceId: string) => void;
   onToggleLostMode: (deviceId: string, currentLostMode: boolean) => void;
+  onSecureDevice?: (deviceId: string, message: string, callbackPhone: string) => void;
+  onEmergencyLockdown?: (deviceId: string) => void;
+  onFakeShutdown?: (deviceId: string, enable: boolean) => void;
+  onWipeDevice?: (deviceId: string) => void;
   onSync?: (deviceId: string) => void;
   onTakeSelfie?: (deviceId: string) => void;
   onOpenLiveCamera?: (device: Device) => void;
@@ -20,7 +24,7 @@ interface DeviceCardProps {
   onOpenPairing?: (device: Device) => void;
 }
 
-export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing, onStopRing, onToggleLostMode, onSync, onTakeSelfie, onOpenLiveCamera, onOpenScreenMirror, onOpenVoiceCall, onOpenTts, onOpenPoliceReport, onOpenPairing }) => {
+export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing, onStopRing, onToggleLostMode, onSecureDevice, onEmergencyLockdown, onFakeShutdown, onWipeDevice, onSync, onTakeSelfie, onOpenLiveCamera, onOpenScreenMirror, onOpenVoiceCall, onOpenTts, onOpenPoliceReport, onOpenPairing }) => {
   const isOnline = device.status === 'ONLINE';
 
   // Edit Modal State
@@ -31,7 +35,14 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
   const [isSaving, setIsSaving] = useState(false);
   const [isWakingUp, setIsWakingUp] = useState(false);
   const [copiedSms, setCopiedSms] = useState(false);
+  const [copiedCoords, setCopiedCoords] = useState(false);
   const [wakeupMsg, setWakeupMsg] = useState<string | null>(null);
+  const [showSecureModal, setShowSecureModal] = useState(false);
+  const [secureMessage, setSecureMessage] = useState(device.lost_mode_message || 'This device is lost. Please call the owner immediately.');
+  const [securePhone, setSecurePhone] = useState(device.sim_number || '');
+  const [showWipeModal, setShowWipeModal] = useState(false);
+  const [wipeConfirm, setWipeConfirm] = useState('');
+  const [isStealthOff, setIsStealthOff] = useState(false);
 
   const parseUtc = (dtStr?: string | null) => {
     if (!dtStr) return Infinity;
@@ -348,10 +359,35 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
             <span className="font-mono text-slate-300 font-bold">
               {device.last_latitude && device.last_longitude
                 ? `${device.last_latitude.toFixed(4)}, ${device.last_longitude.toFixed(4)}`
-                : '14.5666, 78.7453 (Live GPS)'}
+                : 'Awaiting GPS fix'}
             </span>
           )}
         </div>
+        {device.last_latitude && device.last_longitude && device.location_privacy_state !== 'PAUSED_BY_DEVICE_USER' && (
+          <div className="flex items-center justify-end gap-2 pt-1">
+            <a
+              href={`https://www.google.com/maps/dir/?api=1&destination=${device.last_latitude},${device.last_longitude}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-[10px] font-bold transition-colors"
+            >
+              <Navigation className="w-3 h-3" />
+              <span>Directions</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(`${device.last_latitude}, ${device.last_longitude}`);
+                setCopiedCoords(true);
+                setTimeout(() => setCopiedCoords(false), 2000);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-[10px] font-bold transition-colors cursor-pointer"
+            >
+              {copiedCoords ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              <span>{copiedCoords ? 'Copied' : 'Copy Coords'}</span>
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span>Live Telemetry Sync:</span>
           {isOnline ? (
@@ -477,29 +513,94 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
         </div>
       </div>
 
-      {/* Actions */}
+      {/* Google Find My Device Core + Tactical Controls */}
       <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-700/60 mb-2">
         <button
           onClick={() => onRing(device.id)}
-          className="flex items-center justify-center space-x-1.5 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition-all"
+          className="flex items-center justify-center space-x-1.5 py-2 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold transition-all cursor-pointer"
+          title="Play max-volume alarm for 5 minutes (overrides silent mode)"
         >
           <Bell className="w-4 h-4 text-amber-400 animate-bounce" />
-          <span>Start Ringing</span>
+          <span>Play Sound (5m)</span>
         </button>
 
         <button
           onClick={() => onStopRing(device.id)}
-          className="flex items-center justify-center space-x-1.5 py-2 bg-slate-700/50 hover:bg-slate-700 text-slate-300 border border-slate-600/40 rounded-xl text-xs font-bold transition-all"
+          className="flex items-center justify-center space-x-1.5 py-2 bg-slate-700/50 hover:bg-slate-700 text-slate-300 border border-slate-600/40 rounded-xl text-xs font-bold transition-all cursor-pointer"
         >
           <BellOff className="w-4 h-4 text-slate-400" />
-          <span>Stop Ringing</span>
+          <span>Stop Sound</span>
         </button>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      {/* 1-Click Emergency Theft Lockdown (Beyond Google FMD) */}
+      <div className="mb-2">
+        <button
+          onClick={() => onEmergencyLockdown && onEmergencyLockdown(device.id)}
+          className="w-full flex items-center justify-center space-x-1.5 py-2 bg-gradient-to-r from-rose-600/80 to-orange-600/80 hover:from-rose-500 hover:to-orange-500 text-white border border-rose-400/40 rounded-xl text-xs font-black tracking-wide transition-all shadow-lg shadow-rose-900/30 cursor-pointer"
+          title="Locks phone, enables High-Accuracy GPS, snaps silent intruder selfie, and syncs telemetry"
+        >
+          <ShieldAlert className="w-4 h-4" />
+          <span>1-Click Emergency Theft Lockdown</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <button
+          onClick={() => {
+            if (device.is_lost_mode) {
+              onToggleLostMode(device.id, true);
+            } else {
+              setSecureMessage(device.lost_mode_message || 'This device is lost. Please call the owner immediately.');
+              setSecurePhone(device.sim_number || '');
+              setShowSecureModal(true);
+            }
+          }}
+          className={`flex items-center justify-center space-x-1 py-1.5 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
+            device.is_lost_mode
+              ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+              : 'bg-rose-500/20 border-rose-500/40 text-rose-300 hover:bg-rose-500/30'
+          }`}
+        >
+          <Lock className="w-3.5 h-3.5" />
+          <span>{device.is_lost_mode ? 'Unlock Device' : 'Secure Device'}</span>
+        </button>
+
+        <button
+          onClick={() => onLocate(device.id)}
+          className="flex items-center justify-center space-x-1 py-1.5 bg-slate-700/60 hover:bg-slate-700 text-slate-200 border border-slate-600/60 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+        >
+          <MapPin className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Locate Now</span>
+        </button>
+
+        <button
+          onClick={() => onTakeSelfie && onTakeSelfie(device.id)}
+          className="flex items-center justify-center space-x-1 py-1.5 bg-cyan-600/30 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/40 rounded-lg text-xs font-bold transition-all cursor-pointer"
+        >
+          <Camera className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Intruder Selfie</span>
+        </button>
+
+        <button
+          onClick={() => onOpenLiveCamera && onOpenLiveCamera(device)}
+          className="flex items-center justify-center space-x-1 py-1.5 bg-rose-600/30 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 rounded-lg text-xs font-bold transition-all cursor-pointer"
+        >
+          <Camera className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
+          <span>Live Camera</span>
+        </button>
+
+        <button
+          onClick={() => onOpenScreenMirror && onOpenScreenMirror(device)}
+          className="flex items-center justify-center space-x-1 py-1.5 bg-indigo-600/30 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-bold transition-all shadow cursor-pointer"
+        >
+          <Tv className="w-3.5 h-3.5 text-indigo-400 animate-pulse" />
+          <span>Screen Mirror</span>
+        </button>
+
         <button
           onClick={() => onOpenVoiceCall && onOpenVoiceCall(device)}
-          className="flex items-center justify-center space-x-1 py-1.5 bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 rounded-lg text-xs font-bold transition-all shadow"
+          className="flex items-center justify-center space-x-1 py-1.5 bg-emerald-600/30 hover:bg-emerald-600/40 text-emerald-200 border border-emerald-500/40 rounded-lg text-xs font-bold transition-all shadow cursor-pointer"
         >
           <Phone className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
           <span>Voice Call</span>
@@ -507,54 +608,27 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
 
         <button
           onClick={() => onOpenTts && onOpenTts(device)}
-          className="flex items-center justify-center space-x-1 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded-lg text-xs font-bold transition-all"
+          className="flex items-center justify-center space-x-1 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded-lg text-xs font-bold transition-all cursor-pointer"
         >
           <Radio className="w-3.5 h-3.5 text-amber-400" />
           <span>Megaphone</span>
         </button>
 
         <button
-          onClick={() => onOpenScreenMirror && onOpenScreenMirror(device)}
-          className="flex items-center justify-center space-x-1 py-1.5 bg-indigo-600/30 hover:bg-indigo-600/40 text-indigo-200 border border-indigo-500/40 rounded-lg text-xs font-bold transition-all shadow"
-        >
-          <Tv className="w-3.5 h-3.5 text-indigo-400 animate-pulse" />
-          <span>Screen Mirror</span>
-        </button>
-
-        <button
-          onClick={() => onOpenLiveCamera && onOpenLiveCamera(device)}
-          className="flex items-center justify-center space-x-1 py-1.5 bg-rose-600/30 hover:bg-rose-600/40 text-rose-200 border border-rose-500/40 rounded-lg text-xs font-bold transition-all"
-        >
-          <Camera className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
-          <span>Live Camera</span>
-        </button>
-
-        <button
-          onClick={() => onTakeSelfie && onTakeSelfie(device.id)}
-          className="flex items-center justify-center space-x-1 py-1.5 bg-cyan-600/30 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/40 rounded-lg text-xs font-bold transition-all"
-        >
-          <Camera className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Take Selfie</span>
-        </button>
-
-        <button
-          onClick={() => onToggleLostMode(device.id, !!device.is_lost_mode)}
-          className={`flex items-center justify-center space-x-1 py-1.5 rounded-lg text-xs font-bold transition-all border ${
-            device.is_lost_mode
+          onClick={() => {
+            const next = !isStealthOff;
+            setIsStealthOff(next);
+            if (onFakeShutdown) onFakeShutdown(device.id, next);
+          }}
+          className={`flex items-center justify-center space-x-1 py-1.5 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
+            isStealthOff
               ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
-              : 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+              : 'bg-purple-600/25 hover:bg-purple-600/35 border-purple-500/40 text-purple-200'
           }`}
+          title="Show fake powered-off black screen while keeping tracking active"
         >
-          <Lock className="w-3.5 h-3.5" />
-          <span>{device.is_lost_mode ? 'Unlock' : 'Lost Mode'}</span>
-        </button>
-
-        <button
-          onClick={() => onLocate(device.id)}
-          className="flex items-center justify-center space-x-1 py-1.5 bg-slate-700/60 hover:bg-slate-700 text-slate-200 border border-slate-600/60 rounded-lg text-xs font-medium transition-colors"
-        >
-          <MapPin className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Locate</span>
+          <EyeOff className="w-3.5 h-3.5" />
+          <span>{isStealthOff ? 'Revive Screen' : 'Fake Power-Off'}</span>
         </button>
 
         <button
@@ -573,6 +647,18 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
           <Shield className="w-3.5 h-3.5 text-cyan-400" />
           <span>Police Dossier</span>
         </button>
+
+        <button
+          onClick={() => {
+            setWipeConfirm('');
+            setShowWipeModal(true);
+          }}
+          className="flex items-center justify-center space-x-1 py-1.5 bg-rose-950/70 hover:bg-rose-900/80 text-rose-300 border border-rose-700/60 rounded-lg text-xs font-bold transition-all cursor-pointer sm:col-span-2"
+          title="Remote Factory Reset / Erase all data on handset"
+        >
+          <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+          <span>Erase Device (Factory Reset)</span>
+        </button>
       </div>
 
       {/* Details Link */}
@@ -585,6 +671,114 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
           <ChevronRight className="w-3.5 h-3.5 ml-1 group-hover:translate-x-1 transition-transform" />
         </Link>
       </div>
+
+      {/* Secure Device (Lost Mode) Modal */}
+      {showSecureModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-rose-500/40 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center space-x-2 text-white font-bold">
+                <Lock className="w-5 h-5 text-rose-400" />
+                <span>Secure Device &amp; Lock Screen</span>
+              </div>
+              <button type="button" onClick={() => setShowSecureModal(false)} className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (onSecureDevice) {
+                  onSecureDevice(device.id, secureMessage.trim(), securePhone.trim());
+                } else {
+                  onToggleLostMode(device.id, false);
+                }
+                setShowSecureModal(false);
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block text-slate-400 mb-1 font-semibold">Lock-Screen Recovery Message</label>
+                <textarea
+                  rows={3}
+                  value={secureMessage}
+                  onChange={(e) => setSecureMessage(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-rose-500"
+                  placeholder="This phone is lost. Please call the owner."
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-slate-400 mb-1 font-semibold">Callback Phone Number (optional)</label>
+                <input
+                  type="text"
+                  value={securePhone}
+                  onChange={(e) => setSecurePhone(e.target.value)}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:outline-none focus:border-rose-500 font-mono"
+                  placeholder="+91 98765 43210"
+                />
+              </div>
+              <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-800">
+                <button type="button" onClick={() => setShowSecureModal(false)} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-bold cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-xl font-black shadow-lg shadow-rose-600/20 cursor-pointer">
+                  Lock &amp; Secure Device
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Remote Erase / Factory Reset Confirmation Modal */}
+      {showWipeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+          <div className="bg-slate-900 border border-rose-600/60 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div className="flex items-center space-x-2 text-rose-400 font-bold">
+                <Trash2 className="w-5 h-5" />
+                <span>Erase Device (Factory Reset)</span>
+              </div>
+              <button type="button" onClick={() => setShowWipeModal(false)} className="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              This dispatches <span className="font-mono font-bold text-rose-300">WIPE_DEVICE</span> to{' '}
+              <span className="font-bold text-white">{device.device_name}</span>. All local data on the device will be permanently erased when executed.
+            </p>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1 font-semibold">
+                Type <span className="font-mono text-rose-400">ERASE</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={wipeConfirm}
+                onChange={(e) => setWipeConfirm(e.target.value)}
+                className="w-full bg-slate-950 border border-rose-700/60 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-rose-500"
+                placeholder="ERASE"
+              />
+            </div>
+            <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-800">
+              <button type="button" onClick={() => setShowWipeModal(false)} className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold cursor-pointer">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={wipeConfirm.trim().toUpperCase() !== 'ERASE'}
+                onClick={() => {
+                  if (onWipeDevice) onWipeDevice(device.id);
+                  setShowWipeModal(false);
+                }}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white rounded-xl text-xs font-black cursor-pointer"
+              >
+                Confirm Erase
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Edit Device & SIM Info Modal */}
       {isEditing && (
