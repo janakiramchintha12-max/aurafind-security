@@ -118,6 +118,12 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
       commandsApi.dispatch(device.id, 'START_CAMERA_STREAM', { facing: currentFacingRef.current }).catch(console.error);
     }
 
+    if (streamEngine !== 'SMOOTH_BUFFER') {
+      return () => {
+        if (activeTab === 'STREAM') commandsApi.dispatch(device.id, 'STOP_CAMERA_STREAM').catch(console.error);
+      };
+    }
+
     const handleIncomingFrame = (dataUrl: string, facing?: string, timestamp?: string, seq?: number) => {
       if (!dataUrl) return;
       const fullSrc = dataUrl.startsWith('data:') ? dataUrl : `data:image/jpeg;base64,${dataUrl}`;
@@ -171,10 +177,11 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
       clearInterval(watchdogInterval);
       if (activeTab === 'STREAM') commandsApi.dispatch(device.id, 'STOP_CAMERA_STREAM').catch(console.error);
     };
-  }, [device.id, activeTab]);
+  }, [device.id, activeTab, streamEngine]);
 
-  // 60 FPS Jitter-Buffered Playout Render Loop (Smooth constant-frame playback with 2.5s delay)
+  // 60 FPS Jitter-Buffered Playout Render Loop (Only for legacy SMOOTH_BUFFER mode)
   useEffect(() => {
+    if (streamEngine !== 'SMOOTH_BUFFER' || activeTab !== 'STREAM') return;
     let active = true;
     const renderLoop = (now: number) => {
       if (!active) return;

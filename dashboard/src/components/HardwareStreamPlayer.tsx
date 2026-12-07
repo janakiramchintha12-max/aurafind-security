@@ -60,7 +60,7 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
     if (!audioCtxRef.current) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (AudioCtx) {
-        const ctx = new AudioCtx({ sampleRate: 48000 });
+        const ctx = new AudioCtx({ sampleRate: 24000 });
         const comp = ctx.createDynamicsCompressor();
         comp.threshold.value = -24;
         comp.knee.value = 18;
@@ -70,7 +70,7 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         comp.connect(ctx.destination);
         audioCtxRef.current = ctx;
         audioCompressorRef.current = comp;
-        nextAudioPlayTimeRef.current = ctx.currentTime + 0.12;
+        nextAudioPlayTimeRef.current = ctx.currentTime + 0.06;
       }
     } else if (audioCtxRef.current.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
@@ -176,7 +176,7 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         float32[i] = int16[i] / 32768.0;
       }
 
-      const audioBuffer = ctx.createBuffer(1, float32.length, 48000);
+      const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
       audioBuffer.getChannelData(0).set(float32);
 
       const source = ctx.createBufferSource();
@@ -184,11 +184,11 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
       source.connect(audioCompressorRef.current || ctx.destination);
 
       const now = ctx.currentTime;
-      // Adaptive jitter window: tolerate 120ms-350ms network jitter without clipping/resetting
-      if (nextAudioPlayTimeRef.current < now - 0.02) {
-        nextAudioPlayTimeRef.current = now + 0.12;
-      } else if (nextAudioPlayTimeRef.current > now + 0.35) {
-        nextAudioPlayTimeRef.current = now + 0.12;
+      // Tight low-latency jitter window (60ms-220ms)
+      if (nextAudioPlayTimeRef.current < now - 0.015) {
+        nextAudioPlayTimeRef.current = now + 0.06;
+      } else if (nextAudioPlayTimeRef.current > now + 0.22) {
+        nextAudioPlayTimeRef.current = now + 0.06;
       }
       source.start(nextAudioPlayTimeRef.current);
       nextAudioPlayTimeRef.current += audioBuffer.duration;

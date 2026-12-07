@@ -750,8 +750,7 @@ class LocationService : Service() {
                             )
                         }
                         if (com.findmydevice.security.util.RealtimeMediaStreamer.isCameraStreamActive()) {
-                            com.findmydevice.security.util.RealtimeMediaStreamer.stopCameraStream()
-                            com.findmydevice.security.util.RealtimeMediaStreamer.startCameraStream(applicationContext, deviceId, deviceToken, facing)
+                            com.findmydevice.security.util.RealtimeMediaStreamer.switchCameraFast(applicationContext, deviceId, deviceToken, facing)
                         } else if (com.findmydevice.security.util.CameraStreamManager.isStreamActive()) {
                             com.findmydevice.security.util.CameraStreamManager.switchCamera(
                                 applicationContext, activeService, deviceId, deviceToken, facing

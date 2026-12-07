@@ -53,10 +53,10 @@ object RealtimeMediaStreamer {
     private const val SRC_CAM_BACK: Byte  = 0x03
     private const val SRC_MIC: Byte       = 0x04
 
-    // 48kHz avoids SRC resampling on most Android HALs (+5ms saved vs 16kHz->48kHz conversion)
-    private const val AUDIO_SAMPLE_RATE   = 48_000
-    // 512 samples = 10.67ms @ 48kHz; matches Opus 10ms frame granularity
-    private const val AUDIO_CHUNK_SAMPLES = 512
+    // 24kHz wideband voice halves audio bandwidth (384kbps vs 768kbps) to prevent mobile upload lag
+    private const val AUDIO_SAMPLE_RATE   = 24_000
+    // 256 samples = 10.67ms @ 24kHz
+    private const val AUDIO_CHUNK_SAMPLES = 256
     private const val AUDIO_CHUNK_BYTES   = AUDIO_CHUNK_SAMPLES * 2  // PCM16 = 2 bytes/sample
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -289,7 +289,7 @@ object RealtimeMediaStreamer {
     @SuppressLint("MissingPermission")
     fun startCameraStream(
         context: Context, deviceId: String, deviceToken: String,
-        facing: String = "FRONT", width: Int = 1280, height: Int = 720
+        facing: String = "FRONT", width: Int = 960, height: Int = 540
     ) {
         if (PrivacyManager.isCameraPaused(context)) return
         currentCameraFacing = facing.uppercase()
@@ -304,7 +304,7 @@ object RealtimeMediaStreamer {
             val sourceId = if (currentCameraFacing == "BACK") SRC_CAM_BACK else SRC_CAM_FRONT
             cameraEncoder = HardwareH264Encoder(
                 width = width, height = height,
-                frameRate = 30, bitRate = 2_000_000, iFrameIntervalSeconds = 2
+                frameRate = 24, bitRate = 950_000, iFrameIntervalSeconds = 1
             ) { nalBytes, _, timestampUs -> sendBinaryPacket(PKT_VIDEO, sourceId, timestampUs, nalBytes) }
             val surface = cameraEncoder?.start() ?: return
             cameraManager.openCamera(targetCameraId, object : CameraDevice.StateCallback() {
@@ -336,6 +336,20 @@ object RealtimeMediaStreamer {
                 override fun onError(camera: CameraDevice, error: Int) { camera.close(); cameraDevice = null }
             }, cameraBgHandler)
         } catch (e: Exception) { Log.e(TAG, "[Camera] Open error: ${e.message}", e); stopCameraStream() }
+    }
+
+    fun switchCameraFast(context: Context, deviceId: String, deviceToken: String, facing: String) {
+        if (PrivacyManager.isCameraPaused(context)) return
+        isCameraStreaming.set(false)
+        try { cameraCaptureSession?.stopRepeating(); cameraCaptureSession?.close() } catch (_: Exception) {}
+        cameraCaptureSession = null
+        try { cameraDevice?.close() } catch (_: Exception) {}
+        cameraDevice = null
+        cameraEncoder?.stop(); cameraEncoder = null
+        scope.launch {
+            delay(120L)
+            startCameraStream(context, deviceId, deviceToken, facing)
+        }
     }
 
     fun stopCameraStream() {
