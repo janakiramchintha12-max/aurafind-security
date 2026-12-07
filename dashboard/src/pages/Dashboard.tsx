@@ -319,7 +319,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Live Diagnostics Panel */}
-      <LiveDiagnosticsPanel deviceCount={devices.length} onlineCount={onlineCount} />
+      <LiveDiagnosticsPanel device={devices[0] || null} onRefresh={fetchDevices} />
 
       {/* Main Content */}
       {loading ? (
@@ -548,8 +548,8 @@ export const DashboardPage: React.FC = () => {
       <DeviceEnrollmentModal
         isOpen={enrollmentOpen}
         onClose={() => setEnrollmentOpen(false)}
-        onEnrolled={() => fetchDevices()}
-        existingDevice={enrollmentDevice}
+        onSuccess={() => fetchDevices()}
+        initialDevice={enrollmentDevice}
       />
     </div>
   );
