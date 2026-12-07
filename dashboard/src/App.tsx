@@ -39,15 +39,15 @@ export const App: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-900 flex items-center justify-center text-slate-400">
-        Initializing AuraFind Security System...
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-slate-500 font-medium">
+        Loading AuraFind Security...
       </div>
     );
   }
 
   return (
     <Router>
-      <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col">
+      <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
         <Navbar user={user} setUser={setUser} />
 
         <main className="flex-1">

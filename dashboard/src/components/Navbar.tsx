@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { 
-  Shield, LayoutDashboard, MapPin, Route, Radio, 
-  ShieldAlert, LogOut, Headphones, ShieldCheck, Settings, Menu, X 
+import {
+  Shield, LayoutDashboard, MapPin, Route, Radio,
+  ShieldAlert, LogOut, Headphones, ShieldCheck, Settings, Menu, X
 } from 'lucide-react';
 import { authApi } from '../services/api';
 import { User } from '../types';
@@ -25,34 +25,35 @@ export const Navbar: React.FC<NavbarProps> = ({ user, setUser }) => {
 
   const navItems = [
     { label: 'Overview', path: '/', icon: LayoutDashboard },
-    { label: 'Live Location', path: '/live', icon: MapPin },
-    { label: 'Route History', path: '/history', icon: Route },
-    { label: 'Live Audio', path: '/audio', icon: Headphones },
+    { label: 'Live Map', path: '/live', icon: MapPin },
+    { label: 'History', path: '/history', icon: Route },
+    { label: 'Audio', path: '/audio', icon: Headphones },
     { label: 'Geofences', path: '/geofences', icon: ShieldCheck },
     { label: 'Commands', path: '/commands', icon: Radio },
     { label: 'Audit Logs', path: '/audit', icon: ShieldAlert },
     { label: 'Settings', path: '/settings', icon: Settings },
   ];
 
+  const userInitial = (user?.full_name || user?.email || 'U').charAt(0).toUpperCase();
+
   return (
-    <nav className="bg-slate-950/90 backdrop-blur-md border-b border-slate-800/90 sticky top-0 z-50">
+    <nav className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          
           {/* Brand */}
-          <Link to="/" className="flex items-center space-x-3 group">
-            <div className="p-2 bg-cyan-500/15 border border-cyan-500/30 rounded-xl group-hover:bg-cyan-500/25 transition-colors">
-              <Shield className="w-5 h-5 text-cyan-400" />
+          <Link to="/" className="flex items-center space-x-2.5 group">
+            <div className="p-2 bg-indigo-600 rounded-xl shadow-sm group-hover:bg-indigo-700 transition-colors">
+              <Shield className="w-5 h-5 text-white" />
             </div>
             <div>
-              <span className="font-bold text-base text-white tracking-tight">AuraFind</span>
-              <span className="text-[11px] block text-slate-400 font-medium">Security Console</span>
+              <span className="font-bold text-base text-slate-900 tracking-tight">AuraFind</span>
+              <span className="text-[11px] block text-slate-500 font-medium leading-tight">Device Security</span>
             </div>
           </Link>
 
-          {/* Desktop Navigation links */}
+          {/* Desktop Navigation */}
           {user && (
-            <div className="hidden lg:flex items-center bg-slate-900/80 border border-slate-800/90 rounded-xl p-1 space-x-0.5">
+            <div className="hidden lg:flex items-center bg-slate-100 border border-slate-200/80 rounded-xl p-1 space-x-0.5">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = location.pathname === item.path;
@@ -60,10 +61,10 @@ export const Navbar: React.FC<NavbarProps> = ({ user, setUser }) => {
                   <Link
                     key={item.path}
                     to={item.path}
-                    className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                       isActive
-                        ? 'bg-cyan-600 text-white shadow-sm'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
+                        ? 'bg-white text-indigo-600 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -74,26 +75,31 @@ export const Navbar: React.FC<NavbarProps> = ({ user, setUser }) => {
             </div>
           )}
 
-          {/* User profile / Logout & Mobile Menu button */}
+          {/* User Profile / Actions */}
           <div className="flex items-center space-x-3">
             {user ? (
               <>
-                <div className="hidden sm:block text-right">
-                  <div className="text-sm font-semibold text-slate-200">{user.full_name || 'Owner'}</div>
-                  <div className="text-xs text-slate-400">{user.email}</div>
+                <div className="hidden sm:flex items-center space-x-2.5 bg-slate-100 border border-slate-200 rounded-full pl-1.5 pr-3 py-1">
+                  <div className="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
+                    {userInitial}
+                  </div>
+                  <div className="text-left leading-tight">
+                    <div className="text-xs font-semibold text-slate-900">{user.full_name || 'Owner'}</div>
+                    <div className="text-[10px] text-slate-500">{user.email}</div>
+                  </div>
                 </div>
                 <button
                   onClick={handleLogout}
-                  className="hidden sm:flex p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer"
+                  className="hidden sm:flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 rounded-xl transition-colors cursor-pointer"
                   title="Sign out"
                 >
-                  <LogOut className="w-5 h-5" />
+                  <LogOut className="w-4 h-4" />
+                  <span>Sign Out</span>
                 </button>
 
-                {/* Mobile hamburger button */}
                 <button
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                  className="lg:hidden p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+                  className="lg:hidden p-2 text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
                   aria-label="Toggle navigation menu"
                 >
                   {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -102,27 +108,26 @@ export const Navbar: React.FC<NavbarProps> = ({ user, setUser }) => {
             ) : (
               <Link
                 to="/login"
-                className="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-sm font-semibold shadow-lg shadow-cyan-600/30 transition-all"
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm transition-all"
               >
                 Sign In
               </Link>
             )}
           </div>
-
         </div>
       </div>
 
-      {/* Mobile Drawer Menu */}
+      {/* Mobile Drawer */}
       {user && mobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-800 bg-slate-900/98 px-4 pt-3 pb-5 space-y-1.5 shadow-2xl animate-in slide-in-from-top-2 duration-200">
-          <div className="px-3 py-2 text-xs font-semibold text-slate-400 border-b border-slate-800 mb-2 flex items-center justify-between">
-            <span>Signed in as <strong className="text-cyan-400">{user.email}</strong></span>
+        <div className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-5 space-y-1.5 shadow-lg">
+          <div className="px-3 py-2 text-xs font-medium text-slate-500 border-b border-slate-100 mb-2 flex items-center justify-between">
+            <span>Signed in as <strong className="text-indigo-600">{user.email}</strong></span>
             <button
               onClick={() => {
                 setMobileMenuOpen(false);
                 handleLogout();
               }}
-              className="text-rose-400 hover:underline flex items-center space-x-1"
+              className="text-rose-600 font-semibold flex items-center space-x-1"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Sign Out</span>
@@ -139,11 +144,11 @@ export const Navbar: React.FC<NavbarProps> = ({ user, setUser }) => {
                 onClick={() => setMobileMenuOpen(false)}
                 className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
                   isActive
-                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                    ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                 }`}
               >
-                <Icon className="w-4 h-4 text-cyan-400" />
+                <Icon className="w-4 h-4 text-indigo-600" />
                 <span>{item.label}</span>
               </Link>
             );
