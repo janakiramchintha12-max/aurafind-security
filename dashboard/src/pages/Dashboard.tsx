@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Plus, RefreshCw, Smartphone, ShieldCheck, AlertTriangle, Power, 
   Download, QrCode, Shield, Compass, Video, Volume2, Key, Radio,
-  Copy, Check, Wifi, ExternalLink
+  Copy, Check, Wifi, ExternalLink, Search, X
 } from 'lucide-react';
 import { devicesApi, commandsApi, connectWebSocket } from '../services/api';
 import { Device } from '../types';
@@ -36,6 +36,8 @@ export const DashboardPage: React.FC = () => {
   const [qrBaseUrl, setQrBaseUrl] = useState(defaultBaseUrl);
   const [qrTab, setQrTab] = useState<'download' | 'pair'>('download');
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ONLINE' | 'OFFLINE' | 'LOST'>('ALL');
 
   const downloadQrUrl = `${qrBaseUrl}/download`;
   const pairPayload = JSON.stringify({
@@ -217,6 +219,18 @@ export const DashboardPage: React.FC = () => {
 
   const onlineCount = devices.filter(d => d.status === 'ONLINE').length;
   const offlineCount = devices.length - onlineCount;
+  const filteredDevices = devices.filter((d) => {
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery = !q ||
+      (d.device_name || '').toLowerCase().includes(q) ||
+      (d.device_model || '').toLowerCase().includes(q) ||
+      (d.sim_number || '').toLowerCase().includes(q);
+    if (!matchesQuery) return false;
+    if (statusFilter === 'ONLINE') return d.status === 'ONLINE';
+    if (statusFilter === 'OFFLINE') return d.status !== 'ONLINE';
+    if (statusFilter === 'LOST') return !!d.is_lost_mode;
+    return true;
+  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -479,8 +493,59 @@ export const DashboardPage: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {devices.map((device) => (
+        <div className="space-y-4">
+          {/* Interactive Search & Filter Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 rounded-2xl p-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search by device name, model, or SIM..."
+                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-2 text-slate-500 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center space-x-1 bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs font-semibold">
+              {([
+                ['ALL', `All (${devices.length})`],
+                ['ONLINE', `Online (${onlineCount})`],
+                ['OFFLINE', `Offline (${offlineCount})`],
+                ['LOST', 'Lost Mode'],
+              ] as ['ALL' | 'ONLINE' | 'OFFLINE' | 'LOST', string][]).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStatusFilter(key)}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    statusFilter === key
+                      ? 'bg-cyan-600 text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {filteredDevices.length === 0 ? (
+            <div className="text-center py-12 bg-slate-900/50 border border-slate-800 rounded-2xl text-sm text-slate-400">
+              No devices match your current filter.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredDevices.map((device) => (
             <DeviceCard
               key={device.id}
               device={device}
@@ -501,7 +566,9 @@ export const DashboardPage: React.FC = () => {
               onOpenPoliceReport={(dev) => setActiveReportDevice(dev)}
               onOpenPairing={(dev) => handleOpenEnrollment(dev)}
             />
-          ))}
+              ))}
+            </div>
+          )}
         </div>
       )}
 
