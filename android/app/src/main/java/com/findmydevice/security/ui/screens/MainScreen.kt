@@ -1,20 +1,36 @@
 package com.findmydevice.security.ui.screens
 
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,962 +39,863 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.findmydevice.security.data.network.ApiService
 import com.findmydevice.security.data.network.AutoPairRequest
 import com.findmydevice.security.data.network.StatusUpdateRequest
+import org.json.JSONObject
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import com.findmydevice.security.service.AuraFindDeviceAdminReceiver
 import com.findmydevice.security.service.LocationService
+import com.findmydevice.security.util.AppLockManager
 import com.findmydevice.security.util.AudioAlarmManager
 import com.findmydevice.security.util.NetworkUtils
 import com.findmydevice.security.util.PrivacyManager
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
 
-private val BgCanvas = Color(0xFF0B1120)
-private val SurfaceCard = Color(0xFF111827)
-private val SurfaceSubtle = Color(0xFF1E293B)
-private val BorderSubtle = Color(0xFF1F2937)
-private val AccentBlue = Color(0xFF0EA5E9)
-private val AccentGreen = Color(0xFF10B981)
-private val AccentAmber = Color(0xFFF59E0B)
-private val AccentRed = Color(0xFFEF4444)
-private val TextPrimary = Color(0xFFF8FAFC)
-private val TextSecondary = Color(0xFF94A3B8)
-private val TextMuted = Color(0xFF64748B)
+private object DaylightPalette {
+    val Canvas = Color(0xFFF4F6FB)
+    val Surface = Color(0xFFFFFFFF)
+    val SurfaceMuted = Color(0xFFF8FAFC)
+    val Border = Color(0xFFE2E8F0)
+    val TextPrimary = Color(0xFF0F172A)
+    val TextSecondary = Color(0xFF475569)
+    val TextMuted = Color(0xFF64748B)
+    val Indigo = Color(0xFF4F46E5)
+    val IndigoSoft = Color(0xFFEEF2FF)
+    val Emerald = Color(0xFF059669)
+    val EmeraldSoft = Color(0xFFECFDF5)
+    val Rose = Color(0xFFE11D48)
+    val RoseSoft = Color(0xFFFFF1F2)
+    val Amber = Color(0xFFD97706)
+    val AmberSoft = Color(0xFFFFFBEB)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
+
+    var hasPassword by remember { mutableStateOf(AppLockManager.hasPassword(context)) }
+    var isUnlocked by remember { mutableStateOf(false) }
+
+    // Automatically re-lock whenever the app leaves the foreground
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                isUnlocked = false
+                hasPassword = AppLockManager.hasPassword(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    if (!isUnlocked) {
+        AppLockGateScreen(
+            isSetupMode = !hasPassword,
+            onUnlocked = {
+                hasPassword = true
+                isUnlocked = true
+            }
+        )
+        return
+    }
+
     val prefs = remember { context.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE) }
-
-    var selectedTab by remember { mutableStateOf(0) }
-    var showConfigDialog by remember { mutableStateOf(false) }
-    var showPairSuccessDialog by remember { mutableStateOf(false) }
-    var showMenu by remember { mutableStateOf(false) }
-    var isPairingLoading by remember { mutableStateOf(false) }
-    var isSyncing by remember { mutableStateOf(false) }
-    var statusMessage by remember { mutableStateOf<String?>(null) }
-
-    var savedDeviceId by remember { mutableStateOf(NetworkUtils.getHardwareDeviceId(context)) }
-    var savedDeviceToken by remember { mutableStateOf(NetworkUtils.getHardwareDeviceToken(context)) }
+    var savedDeviceId by remember { mutableStateOf(prefs.getString("device_id", null)) }
+    var savedDeviceToken by remember { mutableStateOf(prefs.getString("device_token", null)) }
     var savedServerUrl by remember {
-        val rawUrl = prefs.getString("server_url", "https://aurafind-security.onrender.com")
-            ?: "https://aurafind-security.onrender.com"
-        val clean = if (rawUrl.contains("192.168.31.94") || rawUrl.isBlank()) {
-            "https://aurafind-security.onrender.com"
-        } else {
-            rawUrl
-        }
-        mutableStateOf(clean)
+        mutableStateOf(prefs.getString("server_url", NetworkUtils.BASE_URL) ?: NetworkUtils.BASE_URL)
     }
 
-    val isPaired = savedDeviceId.isNotBlank() && savedDeviceToken.isNotBlank()
-    val deviceModelName = NetworkUtils.getHardwareDeviceName()
-    val networkType = NetworkUtils.getNetworkType(context)
-    val isGpsEnabled = NetworkUtils.isGpsEnabled(context)
-    val isSimPresent = NetworkUtils.isSimPresent(context)
     var isLocationPaused by remember { mutableStateOf(PrivacyManager.isLocationPaused(context)) }
-    var simDetails by remember { mutableStateOf(NetworkUtils.getSimDetails(context)) }
+    var locationStateLabel by remember { mutableStateOf(PrivacyManager.getLocationState(context)) }
+    var isSyncing by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf(if (savedDeviceId != null) "Connected" else "Standby") }
 
-    fun triggerQuickStatusSync() {
-        isSyncing = true
-        coroutineScope.launch(Dispatchers.IO) {
-            try {
-                val okHttp = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
-                val retrofit = Retrofit.Builder()
-                    .baseUrl(NetworkUtils.BASE_URL)
-                    .client(okHttp)
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .build()
-                val api = retrofit.create(ApiService::class.java)
-                val devId = NetworkUtils.getHardwareDeviceId(context)
-                val devTok = NetworkUtils.getHardwareDeviceToken(context)
-                val currentSim = NetworkUtils.getSimDetails(context)
-                api.updateDeviceStatus(
-                    deviceId = devId,
-                    deviceToken = devTok,
-                    request = StatusUpdateRequest(
-                        device_name = NetworkUtils.getHardwareDeviceName(),
-                        device_model = Build.MODEL ?: "Android Handset",
-                        android_version = Build.VERSION.RELEASE ?: "14",
-                        sim_status = currentSim.isSimPresent,
-                        sim_number = currentSim.summary,
-                        location_privacy_state = PrivacyManager.getLocationState(context)
-                    )
-                )
-                withContext(Dispatchers.Main) {
-                    statusMessage = "Telemetry synced with cloud"
-                }
-            } catch (_: Exception) {
-                withContext(Dispatchers.Main) {
-                    statusMessage = "Sync queued for next connection"
-                }
-            } finally {
-                withContext(Dispatchers.Main) {
-                    isSyncing = false
-                }
+    var showServerDialog by remember { mutableStateOf(false) }
+    var serverUrlInput by remember { mutableStateOf(savedServerUrl) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showDisableUninstallDialog by remember { mutableStateOf(false) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+
+    var isAdminActive by remember { mutableStateOf(AppLockManager.isDeviceAdminActive(context)) }
+
+    // Refresh Device Admin status on resume
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAdminActive = AppLockManager.isDeviceAdminActive(context)
             }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun createApiService(url: String): ApiService {
+        val baseUrl = if (url.endsWith("/")) url else "$url/"
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ApiService::class.java)
+    }
+
+    fun startForegroundTracking() {
+        val intent = Intent(context, LocationService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(intent)
+        } else {
+            context.startService(intent)
         }
     }
 
-    fun restartService() {
-        try {
-            val intent = Intent(context, LocationService::class.java)
-            context.stopService(intent)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
-        } catch (_: Exception) {}
-    }
-
-    fun autoPairToServer(
-        targetUrl: String,
-        username: String = prefs.getString("username", "admin") ?: "admin",
-        password: String = prefs.getString("password", "admin") ?: "admin"
-    ) {
-        var cleanUrl = targetUrl.trim()
-        if (cleanUrl.endsWith("/download")) cleanUrl = cleanUrl.substringBeforeLast("/download")
-        if (cleanUrl.endsWith("/download/app.apk")) cleanUrl = cleanUrl.substringBeforeLast("/download/app.apk")
-        if (!cleanUrl.endsWith("/")) cleanUrl += "/"
-
-        isPairingLoading = true
-        statusMessage = "Connecting to $cleanUrl"
-
-        coroutineScope.launch(Dispatchers.IO) {
+    fun performPairing(targetServerUrl: String) {
+        coroutineScope.launch {
+            isSyncing = true
+            statusText = "Connecting..."
             try {
-                val okHttp = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                    .build()
-
-                val retrofit = Retrofit.Builder()
-                    .baseUrl(cleanUrl)
-                    .client(okHttp)
-                    .addConverterFactory(GsonConverterFactory.create())
-                    .build()
-
-                val api = retrofit.create(ApiService::class.java)
-                val res = api.autoPair(
-                    AutoPairRequest(
-                        username = username,
-                        password = password,
-                        device_name = NetworkUtils.getHardwareDeviceName(),
-                        device_model = Build.MODEL ?: "Android Handset",
-                        android_version = Build.VERSION.RELEASE ?: "14.0",
-                        app_version = "2.0.0"
-                    )
+                NetworkUtils.setServerUrl(targetServerUrl)
+                val user = prefs.getString("username", "admin") ?: "admin"
+                val pass = prefs.getString("password", "admin") ?: "admin"
+                val req = AutoPairRequest(
+                    username = user,
+                    password = pass,
+                    device_name = NetworkUtils.getHardwareDeviceName(),
+                    device_model = Build.MODEL ?: "Android Handset",
+                    android_version = Build.VERSION.RELEASE ?: "14.0",
+                    app_version = "1.0.0"
                 )
-
-                withContext(Dispatchers.Main) {
-                    isPairingLoading = false
-                    if (res.isSuccessful && res.body() != null) {
-                        val body = res.body()!!
-                        prefs.edit()
-                            .putString("server_url", cleanUrl)
-                            .putString("device_id", body.device_id)
-                            .putString("device_token", body.device_token)
-                            .apply()
-
-                        savedServerUrl = cleanUrl
-                        savedDeviceId = body.device_id
-                        savedDeviceToken = body.device_token
-
-                        NetworkUtils.setServerUrl(cleanUrl)
-                        restartService()
-                        showPairSuccessDialog = true
-                        statusMessage = "Connected to $cleanUrl"
-                    } else {
-                        val errorText = res.errorBody()?.string() ?: "HTTP ${res.code()}"
-                        statusMessage = "Connection failed: $errorText"
-                        Toast.makeText(context, "Pairing failed: $errorText", Toast.LENGTH_LONG).show()
-                    }
+                val response = createApiService(targetServerUrl).autoPair(req)
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    prefs.edit()
+                        .putString("device_id", body.device_id)
+                        .putString("device_token", body.device_token)
+                        .putString("server_url", targetServerUrl)
+                        .apply()
+                    savedDeviceId = body.device_id
+                    savedDeviceToken = body.device_token
+                    savedServerUrl = targetServerUrl
+                    statusText = "Connected"
+                    startForegroundTracking()
+                    Toast.makeText(context, "Device linked securely", Toast.LENGTH_SHORT).show()
+                } else {
+                    statusText = "Link failed (${response.code()})"
+                    Toast.makeText(context, "Link failed: ${response.code()}", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    isPairingLoading = false
-                    statusMessage = "Connection error: ${e.message}"
-                    Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
-                }
+                statusText = "Network error"
+                Toast.makeText(context, "Connection error: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                isSyncing = false
             }
         }
     }
 
-    fun launchGoogleQrScanner() {
-        try {
-            val options = GmsBarcodeScannerOptions.Builder()
-                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                .enableAutoZoom()
-                .build()
-
-            val scanner = GmsBarcodeScanning.getClient(context, options)
-            scanner.startScan()
-                .addOnSuccessListener { barcode ->
-                    val raw = barcode.rawValue ?: return@addOnSuccessListener
-                    if (raw.startsWith("{") && raw.contains("server_url")) {
-                        try {
-                            val json = JSONObject(raw)
-                            val sUrl = json.optString("server_url", "https://aurafind-security.onrender.com")
-                            val devId = json.optString("device_id")
-                            val devToken = json.optString("device_token")
-
-                            if (devId.isNotBlank() && devToken.isNotBlank()) {
-                                prefs.edit()
-                                    .putString("server_url", sUrl)
-                                    .putString("device_id", devId)
-                                    .putString("device_token", devToken)
-                                    .apply()
-
-                                savedServerUrl = sUrl
-                                savedDeviceId = devId
-                                savedDeviceToken = devToken
-
-                                NetworkUtils.setServerUrl(sUrl)
-                                restartService()
-                                showPairSuccessDialog = true
-                                return@addOnSuccessListener
-                            } else {
-                                autoPairToServer(sUrl)
-                                return@addOnSuccessListener
-                            }
-                        } catch (_: Exception) {}
+    fun startQrScan() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        val scanner = GmsBarcodeScanning.getClient(context, options)
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val rawValue = barcode.rawValue?.trim() ?: return@addOnSuccessListener
+                try {
+                    if (rawValue.startsWith("{")) {
+                        val json = JSONObject(rawValue)
+                        val devId = json.optString("device_id", "")
+                        val devTok = json.optString("device_token", "")
+                        val srv = json.optString("server_url", savedServerUrl).ifBlank { savedServerUrl }
+                        if (devId.isNotEmpty() && devTok.isNotEmpty()) {
+                            NetworkUtils.setServerUrl(srv)
+                            prefs.edit()
+                                .putString("device_id", devId)
+                                .putString("device_token", devTok)
+                                .putString("server_url", srv)
+                                .apply()
+                            savedDeviceId = devId
+                            savedDeviceToken = devTok
+                            savedServerUrl = srv
+                            statusText = "Connected"
+                            startForegroundTracking()
+                            Toast.makeText(context, "Paired via QR code", Toast.LENGTH_SHORT).show()
+                            return@addOnSuccessListener
+                        }
+                    } else if (rawValue.startsWith("aurafind://pair")) {
+                        val uri = Uri.parse(rawValue)
+                        val server = uri.getQueryParameter("server") ?: savedServerUrl
+                        val devId = uri.getQueryParameter("device_id") ?: ""
+                        val devTok = uri.getQueryParameter("token") ?: ""
+                        if (devId.isNotEmpty() && devTok.isNotEmpty()) {
+                            NetworkUtils.setServerUrl(server)
+                            prefs.edit()
+                                .putString("device_id", devId)
+                                .putString("device_token", devTok)
+                                .putString("server_url", server)
+                                .apply()
+                            savedDeviceId = devId
+                            savedDeviceToken = devTok
+                            savedServerUrl = server
+                            statusText = "Connected"
+                            startForegroundTracking()
+                            Toast.makeText(context, "Paired via QR code", Toast.LENGTH_SHORT).show()
+                            return@addOnSuccessListener
+                        }
+                        performPairing(server)
+                        return@addOnSuccessListener
                     }
+                    performPairing(savedServerUrl)
+                } catch (e: Exception) {
+                    Toast.makeText(context, "Invalid QR payload: ${e.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .addOnFailureListener { e ->
+                Toast.makeText(context, "Scanner error: ${e.message}", Toast.LENGTH_SHORT).show()
+            }
+    }
 
-                    if (raw.startsWith("http://") || raw.startsWith("https://")) {
-                        autoPairToServer(raw)
-                    } else {
-                        Toast.makeText(context, "Scanned: $raw", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                .addOnFailureListener { e ->
-                    Toast.makeText(context, "Scanner cancelled: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
-        } catch (e: Exception) {
-            Toast.makeText(context, "Scanner error: ${e.message}", Toast.LENGTH_LONG).show()
+    fun syncNow() {
+        val devId = savedDeviceId
+        val devTok = savedDeviceToken
+        if (devId == null || devTok == null) {
+            Toast.makeText(context, "Link device first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        coroutineScope.launch {
+            isSyncing = true
+            try {
+                NetworkUtils.setServerUrl(savedServerUrl)
+                val statusReq = StatusUpdateRequest(
+                    device_name = NetworkUtils.getHardwareDeviceName(),
+                    device_model = Build.MODEL ?: "Android Handset",
+                    android_version = Build.VERSION.RELEASE ?: "14.0",
+                    network_type = NetworkUtils.getNetworkType(context),
+                    wifi_status = NetworkUtils.isWifiConnected(context),
+                    sim_status = NetworkUtils.isSimPresent(context),
+                    sim_number = NetworkUtils.getSimPhoneNumber(context),
+                    gps_status = NetworkUtils.isGpsEnabled(context)
+                )
+                val resp = createApiService(savedServerUrl).updateDeviceStatus(devId, devTok, statusReq)
+                statusText = if (resp.isSuccessful) "Synced" else "Sync failed (${resp.code()})"
+                Toast.makeText(context, statusText, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                statusText = "Sync error"
+                Toast.makeText(context, "Sync error: ${e.message}", Toast.LENGTH_SHORT).show()
+            } finally {
+                isSyncing = false
+            }
         }
     }
 
+    val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+    val isIgnoringBatteryOpt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        powerManager.isIgnoringBatteryOptimizations(context.packageName)
+    } else true
+    val isSimPresent = NetworkUtils.isSimPresent(context)
+    val isGpsEnabled = NetworkUtils.isGpsEnabled(context)
+
     Scaffold(
+        containerColor = DaylightPalette.Canvas,
         topBar = {
-            Column(modifier = Modifier.background(BgCanvas)) {
-                TopAppBar(
-                    title = {
+            Surface(
+                color = DaylightPalette.Surface,
+                shadowElevation = 0.dp,
+                border = BorderStroke(1.dp, DaylightPalette.Border)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Box(
-                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(AccentBlue.copy(alpha = 0.15f))
-                                    .border(1.dp, AccentBlue.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(DaylightPalette.Indigo),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = AccentBlue,
-                                    modifier = Modifier.size(18.dp)
+                                    contentDescription = "AuraFind",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Column {
                                 Text(
-                                    "AuraFind",
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = TextPrimary,
-                                    fontSize = 17.sp
+                                    text = "AuraFind",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DaylightPalette.TextPrimary
                                 )
                                 Text(
-                                    "Device Security Console",
-                                    fontSize = 11.sp,
-                                    color = TextSecondary
+                                    text = "Device Security Console",
+                                    fontSize = 12.sp,
+                                    color = DaylightPalette.TextMuted
                                 )
                             }
                         }
-                    },
-                    actions = {
-                        IconButton(onClick = { triggerQuickStatusSync() }, enabled = !isSyncing) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Sync Now",
-                                tint = TextSecondary
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { showMenu = true }) {
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { isUnlocked = false }) {
                                 Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Options",
-                                    tint = TextSecondary
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "Lock App",
+                                    tint = DaylightPalette.TextSecondary
                                 )
                             }
-                            DropdownMenu(
-                                expanded = showMenu,
-                                onDismissRequest = { showMenu = false },
-                                modifier = Modifier.background(SurfaceCard)
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Scan Pairing QR", color = TextPrimary, fontSize = 14.sp) },
-                                    onClick = {
-                                        showMenu = false
-                                        launchGoogleQrScanner()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Server & Account", color = TextPrimary, fontSize = 14.sp) },
-                                    onClick = {
-                                        showMenu = false
-                                        showConfigDialog = true
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Test Alarm (5s)", color = TextPrimary, fontSize = 14.sp) },
-                                    onClick = {
-                                        showMenu = false
-                                        AudioAlarmManager.playAlarm(context, 5)
-                                    }
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = BgCanvas)
-                )
-
-                TabRow(
-                    selectedTabIndex = selectedTab,
-                    containerColor = BgCanvas,
-                    contentColor = AccentBlue,
-                    divider = { HorizontalDivider(color = BorderSubtle) }
-                ) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = {
-                            Text(
-                                "Overview",
-                                fontWeight = if (selectedTab == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selectedTab == 0) TextPrimary else TextMuted,
-                                fontSize = 13.sp
-                            )
-                        }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = {
-                            Text(
-                                "Privacy Controls",
-                                fontWeight = if (selectedTab == 1) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (selectedTab == 1) TextPrimary else TextMuted,
-                                fontSize = 13.sp
-                            )
-                        }
-                    )
-                }
-            }
-        },
-        containerColor = BgCanvas
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-        ) {
-            if (selectedTab == 0) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // 1. Device Connection Summary Card
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            Box {
+                                IconButton(onClick = { showOverflowMenu = true }) {
+                                    Icon(
+                                        imageVector = Icons.Default.MoreVert,
+                                        contentDescription = "Menu",
+                                        tint = DaylightPalette.TextSecondary
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showOverflowMenu,
+                                    onDismissRequest = { showOverflowMenu = false }
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(42.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    (if (isPaired) AccentGreen else AccentAmber).copy(alpha = 0.14f)
-                                                )
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isPaired) Icons.Default.CheckCircle else Icons.Default.Warning,
-                                                contentDescription = null,
-                                                tint = if (isPaired) AccentGreen else AccentAmber,
-                                                modifier = Modifier.size(22.dp)
-                                            )
+                                    DropdownMenuItem(
+                                        text = { Text("Change App Password") },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showChangePasswordDialog = true
                                         }
-                                        Column {
-                                            Text(
-                                                if (isPaired) "Protected & Connected" else "Setup Required",
-                                                color = TextPrimary,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 15.sp
-                                            )
-                                            Text(
-                                                deviceModelName,
-                                                color = TextSecondary,
-                                                fontSize = 12.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Server Endpoint") },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            serverUrlInput = savedServerUrl
+                                            showServerDialog = true
                                         }
-                                    }
-
-                                    Surface(
-                                        color = (if (isPaired) AccentGreen else AccentAmber).copy(alpha = 0.14f),
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Text(
-                                            if (isPaired) "ONLINE" else "UNPAIRED",
-                                            color = if (isPaired) AccentGreen else AccentAmber,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-
-                                if (isPaired) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(SurfaceSubtle.copy(alpha = 0.65f))
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "ID: ${savedDeviceId.take(16)}...",
-                                            color = TextSecondary,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 11.sp
-                                        )
-                                        Text(
-                                            savedServerUrl.removePrefix("https://").removePrefix("http://").trimEnd('/'),
-                                            color = AccentBlue,
-                                            fontSize = 11.sp,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                if (statusMessage != null) {
-                                    Text(
-                                        statusMessage!!,
-                                        color = AccentBlue,
-                                        fontSize = 12.sp
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Reset SIM Alert") },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            NetworkUtils.resetSimSwappedState(context)
+                                            Toast.makeText(context, "SIM alert state reset", Toast.LENGTH_SHORT).show()
+                                        }
                                     )
                                 }
                             }
                         }
                     }
 
-                    // 2. Quick Pairing & Cloud Connect Actions
-                    item {
+                    // Segmented Tab Bar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DaylightPalette.Canvas)
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val tabs = listOf("Overview", "Privacy Controls")
+                        tabs.forEachIndexed { idx, title ->
+                            val selected = selectedTab == idx
+                            Surface(
+                                onClick = { selectedTab = idx },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (selected) DaylightPalette.Surface else Color.Transparent,
+                                shadowElevation = if (selected) 1.dp else 0.dp
+                            ) {
+                                Text(
+                                    text = title,
+                                    modifier = Modifier.padding(vertical = 9.dp),
+                                    textAlign = TextAlign.Center,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (selected) DaylightPalette.Indigo else DaylightPalette.TextMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        if (selectedTab == 1) {
+            Box(modifier = Modifier.padding(padding)) {
+                SecurityPrivacyScreen()
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Hero Status Card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = DaylightPalette.Surface,
+                    border = BorderStroke(1.dp, DaylightPalette.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                val connected = savedDeviceId != null
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(if (connected) DaylightPalette.Emerald else DaylightPalette.Amber)
+                                )
+                                Text(
+                                    text = if (connected) "Protection Active" else "Not Linked",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = DaylightPalette.TextPrimary
+                                )
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (savedDeviceId != null) DaylightPalette.EmeraldSoft else DaylightPalette.AmberSoft
+                            ) {
+                                Text(
+                                    text = statusText,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (savedDeviceId != null) DaylightPalette.Emerald else DaylightPalette.Amber
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = if (savedDeviceId != null) {
+                                "Device: ${NetworkUtils.getHardwareDeviceName()}  •  ID ${savedDeviceId?.take(8)}"
+                            } else {
+                                "Scan the pairing QR from your web console or auto-connect to start telemetry."
+                            },
+                            fontSize = 13.sp,
+                            color = DaylightPalette.TextSecondary,
+                            lineHeight = 18.sp
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Button(
-                                onClick = { launchGoogleQrScanner() },
-                                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                                onClick = { startQrScan() },
+                                modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
+                                colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Indigo)
                             ) {
-                                Text(
-                                    "Scan QR Code",
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Scan QR", fontWeight = FontWeight.SemiBold)
                             }
 
                             OutlinedButton(
-                                onClick = { autoPairToServer("https://aurafind-security.onrender.com") },
-                                enabled = !isPairingLoading,
+                                onClick = {
+                                    if (savedDeviceId != null) syncNow() else performPairing(savedServerUrl)
+                                },
+                                modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
+                                border = BorderStroke(1.dp, DaylightPalette.Border),
+                                enabled = !isSyncing
                             ) {
-                                if (isPairingLoading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        color = AccentBlue,
-                                        strokeWidth = 2.dp
-                                    )
-                                } else {
-                                    Text(
-                                        "Auto-Connect",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 3. Location Tracking & System GPS Control
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.LocationOn,
-                                            contentDescription = null,
-                                            tint = if (!isLocationPaused) AccentGreen else AccentRed,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                        Column {
-                                            Text(
-                                                "Location Sharing",
-                                                color = TextPrimary,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp
-                                            )
-                                            Text(
-                                                if (!isLocationPaused) "Active on dashboard" else "Paused by device user",
-                                                color = TextSecondary,
-                                                fontSize = 12.sp
-                                            )
-                                        }
-                                    }
-
-                                    Switch(
-                                        checked = !isLocationPaused,
-                                        onCheckedChange = { isChecked ->
-                                            val willPause = !isChecked
-                                            isLocationPaused = willPause
-                                            PrivacyManager.setLocationPaused(context, willPause, null, savedDeviceId, savedDeviceToken)
-                                            statusMessage = if (willPause) "Location sharing paused" else "Location sharing enabled"
-                                            triggerQuickStatusSync()
-                                        },
-                                        colors = SwitchDefaults.colors(
-                                            checkedThumbColor = Color.White,
-                                            checkedTrackColor = AccentGreen,
-                                            uncheckedThumbColor = Color.White,
-                                            uncheckedTrackColor = AccentRed
-                                        )
-                                    )
-                                }
-
-                                if (!isGpsEnabled) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(AccentAmber.copy(alpha = 0.12f))
-                                            .clickable {
-                                                try {
-                                                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                                                } catch (_: Exception) {}
-                                            }
-                                            .padding(12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "System GPS is currently off. Tap to enable.",
-                                            color = AccentAmber,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            "Enable",
-                                            color = AccentAmber,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 4. Device Health & Telemetry
-                    item {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Text(
-                                    "DEVICE TELEMETRY",
-                                    color = TextMuted,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 0.8.sp
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = DaylightPalette.TextPrimary
                                 )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    TelemetryTile(
-                                        label = "GPS",
-                                        value = if (isGpsEnabled) "Ready" else "Off",
-                                        valueColor = if (isGpsEnabled) AccentGreen else AccentAmber,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TelemetryTile(
-                                        label = "Network",
-                                        value = networkType,
-                                        valueColor = TextPrimary,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TelemetryTile(
-                                        label = "SIM",
-                                        value = if (isSimPresent) "Active" else "None",
-                                        valueColor = if (isSimPresent) AccentBlue else AccentRed,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-
-                                if (simDetails.cards.isNotEmpty()) {
-                                    simDetails.cards.forEach { card ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(SurfaceSubtle.copy(alpha = 0.6f))
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column {
-                                                Text(
-                                                    "SIM ${card.slotIndex + 1} · ${card.displayName}",
-                                                    color = TextPrimary,
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.Medium
-                                                )
-                                                if (!card.phoneNumber.isNullOrBlank()) {
-                                                    Text(
-                                                        card.phoneNumber,
-                                                        color = TextSecondary,
-                                                        fontFamily = FontFamily.Monospace,
-                                                        fontSize = 11.sp
-                                                    )
-                                                }
-                                            }
-                                            if (!card.countryIso.isNullOrBlank()) {
-                                                Text(
-                                                    card.countryIso,
-                                                    color = TextMuted,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (simDetails.isSimSwapped) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(AccentAmber.copy(alpha = 0.12f))
-                                            .padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            "New SIM card detected and reported.",
-                                            color = AccentAmber,
-                                            fontSize = 12.sp,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        TextButton(onClick = {
-                                            NetworkUtils.resetSimSwappedState(context)
-                                            simDetails = NetworkUtils.getSimDetails(context)
-                                        }) {
-                                            Text("Dismiss", color = AccentAmber, fontSize = 12.sp)
-                                        }
-                                    }
-                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (savedDeviceId != null) "Sync Now" else "Auto Link",
+                                    color = DaylightPalette.TextPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
                     }
+                }
 
-                    // 5. Background Keep-Alive & Diagnostics
-                    item {
-                        val pm = remember { context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager }
-                        val isBatteryIgnored = remember {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                pm?.isIgnoringBatteryOptimizations(context.packageName) == true
-                            } else true
-                        }
-
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = SurfaceCard),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp))
+                // Uninstall Lock & App Lock Card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = DaylightPalette.Surface,
+                    border = BorderStroke(1.dp, DaylightPalette.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable(enabled = !isBatteryIgnored && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                            try {
-                                                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                                    data = Uri.parse("package:${context.packageName}")
-                                                }
-                                                context.startActivity(intent)
-                                            } catch (_: Exception) {}
-                                        },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isAdminActive) DaylightPalette.EmeraldSoft else DaylightPalette.RoseSoft),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            "Background Reliability",
-                                            color = TextPrimary,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 14.sp
-                                        )
-                                        Text(
-                                            if (isBatteryIgnored) "Unrestricted battery mode enabled"
-                                            else "Tap to exempt from Doze battery optimization",
-                                            color = if (isBatteryIgnored) AccentGreen else AccentAmber,
-                                            fontSize = 12.sp
-                                        )
-                                    }
                                     Icon(
-                                        imageVector = if (isBatteryIgnored) Icons.Default.CheckCircle else Icons.Default.Settings,
+                                        imageVector = Icons.Default.Lock,
                                         contentDescription = null,
-                                        tint = if (isBatteryIgnored) AccentGreen else AccentAmber,
+                                        tint = if (isAdminActive) DaylightPalette.Emerald else DaylightPalette.Rose,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-
-                                HorizontalDivider(color = BorderSubtle)
-
-                                OutlinedButton(
-                                    onClick = { AudioAlarmManager.playAlarm(context, 5) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Notifications,
-                                        contentDescription = null,
-                                        tint = AccentAmber,
-                                        modifier = Modifier.size(18.dp)
+                                Column {
+                                    Text(
+                                        text = "Uninstall Lock Protection",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = DaylightPalette.TextPrimary
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Run 5s Alarm Test", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        text = if (isAdminActive) {
+                                            "Active — Password required before uninstall"
+                                        } else {
+                                            "Inactive — Enable to block unauthorized deletion"
+                                        },
+                                        fontSize = 12.sp,
+                                        color = DaylightPalette.TextMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!isAdminActive) {
+                            Button(
+                                onClick = {
+                                    val component = ComponentName(context, AuraFindDeviceAdminReceiver::class.java)
+                                    val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                        putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
+                                        putExtra(
+                                            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                            "Prevents unauthorized removal of AuraFind without your App Lock password."
+                                        )
+                                    }
+                                    context.startActivity(intent)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Emerald)
+                            ) {
+                                Text("Enable Uninstall Lock", fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showDisableUninstallDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, DaylightPalette.Rose.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "Disable Uninstall Lock",
+                                        color = DaylightPalette.Rose,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { showChangePasswordDialog = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, DaylightPalette.Border)
+                                ) {
+                                    Text(
+                                        text = "Change Lock",
+                                        color = DaylightPalette.TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            } else {
-                SecurityPrivacyScreen()
+
+                // Bento 2-Column Telemetry Grid
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    TelemetryTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.LocationOn,
+                        title = "GPS Tracking",
+                        value = if (isLocationPaused) "Paused" else if (isGpsEnabled) "Active" else "GPS Off",
+                        accentColor = if (isLocationPaused) DaylightPalette.Amber else if (isGpsEnabled) DaylightPalette.Emerald else DaylightPalette.Rose,
+                        accentBg = if (isLocationPaused) DaylightPalette.AmberSoft else if (isGpsEnabled) DaylightPalette.EmeraldSoft else DaylightPalette.RoseSoft
+                    )
+                    TelemetryTile(
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Default.Phone,
+                        title = "SIM & Network",
+                        value = if (isSimPresent) NetworkUtils.getNetworkType(context) else "No SIM",
+                        accentColor = if (isSimPresent) DaylightPalette.Indigo else DaylightPalette.Rose,
+                        accentBg = if (isSimPresent) DaylightPalette.IndigoSoft else DaylightPalette.RoseSoft
+                    )
+                }
+
+                // Quick Actions Card
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = DaylightPalette.Surface,
+                    border = BorderStroke(1.dp, DaylightPalette.Border),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Quick Security Controls",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DaylightPalette.TextPrimary
+                        )
+
+                        // Location Pause Row
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = DaylightPalette.SurfaceMuted,
+                            border = BorderStroke(1.dp, DaylightPalette.Border)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Pause Location Sharing",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = DaylightPalette.TextPrimary
+                                    )
+                                    Text(
+                                        text = "State: $locationStateLabel",
+                                        fontSize = 12.sp,
+                                        color = DaylightPalette.TextMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = isLocationPaused,
+                                    onCheckedChange = { willPause ->
+                                        isLocationPaused = willPause
+                                        coroutineScope.launch {
+                                            PrivacyManager.setLocationPaused(
+                                                context,
+                                                willPause,
+                                                null,
+                                                savedDeviceId,
+                                                savedDeviceToken
+                                            )
+                                            locationStateLabel = PrivacyManager.getLocationState(context)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    AudioAlarmManager.playAlarm(context, 5)
+                                    Toast.makeText(context, "Playing 5s alarm test", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, DaylightPalette.Border)
+                            ) {
+                                Icon(
+                                    Icons.Default.Notifications,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = DaylightPalette.Indigo
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Test Alarm", color = DaylightPalette.TextPrimary, fontSize = 13.sp)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isIgnoringBatteryOpt) {
+                                        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        }
+                                        context.startActivity(intent)
+                                    } else {
+                                        Toast.makeText(context, "Background mode already unrestricted", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, DaylightPalette.Border)
+                            ) {
+                                Icon(
+                                    if (isIgnoringBatteryOpt) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = if (isIgnoringBatteryOpt) DaylightPalette.Emerald else DaylightPalette.Amber
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = if (isIgnoringBatteryOpt) "Battery OK" else "Fix Battery",
+                                    color = DaylightPalette.TextPrimary,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Silent Notification Notice
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = DaylightPalette.IndigoSoft,
+                    border = BorderStroke(1.dp, DaylightPalette.Indigo.copy(alpha = 0.2f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Info,
+                            contentDescription = null,
+                            tint = DaylightPalette.Indigo,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Notifications are silenced. AuraFind runs quietly in the background.",
+                            fontSize = 12.sp,
+                            color = DaylightPalette.TextPrimary
+                        )
+                    }
+                }
             }
         }
     }
 
-    if (showPairSuccessDialog) {
+    // Server URL Dialog
+    if (showServerDialog) {
         AlertDialog(
-            onDismissRequest = { showPairSuccessDialog = false },
-            containerColor = SurfaceCard,
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = AccentGreen,
-                    modifier = Modifier.size(40.dp)
+            onDismissRequest = { showServerDialog = false },
+            containerColor = DaylightPalette.Surface,
+            title = { Text("Server Endpoint", color = DaylightPalette.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = serverUrlInput,
+                    onValueChange = { serverUrlInput = it },
+                    label = { Text("Backend URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
                 )
-            },
-            title = {
-                Text("Device Linked", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "This handset is now paired with your AuraFind dashboard.",
-                        color = TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    Surface(
-                        color = SurfaceSubtle,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            "Server: $savedServerUrl\nID: $savedDeviceId",
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = AccentBlue,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { showPairSuccessDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentGreen),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Done", fontWeight = FontWeight.SemiBold, color = Color.Black)
-                }
-            }
-        )
-    }
-
-    if (showConfigDialog) {
-        var inputUrl by remember { mutableStateOf(savedServerUrl) }
-        var inputUser by remember { mutableStateOf(prefs.getString("username", "admin") ?: "admin") }
-        var inputPass by remember { mutableStateOf(prefs.getString("password", "admin") ?: "admin") }
-
-        AlertDialog(
-            onDismissRequest = { showConfigDialog = false },
-            containerColor = SurfaceCard,
-            title = {
-                Text("Server & Account", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = inputUrl,
-                        onValueChange = { inputUrl = it },
-                        label = { Text("Server URL", fontSize = 12.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = AccentBlue,
-                            unfocusedBorderColor = BorderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = inputUser,
-                        onValueChange = { inputUser = it },
-                        label = { Text("Username", fontSize = 12.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = AccentBlue,
-                            unfocusedBorderColor = BorderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = inputPass,
-                        onValueChange = { inputPass = it },
-                        label = { Text("Password", fontSize = 12.sp) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedBorderColor = AccentBlue,
-                            unfocusedBorderColor = BorderSubtle
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        prefs.edit()
-                            .putString("server_url", inputUrl.trim())
-                            .putString("username", inputUser.trim())
-                            .putString("password", inputPass.trim())
-                            .apply()
-                        savedServerUrl = inputUrl.trim()
-                        NetworkUtils.setServerUrl(inputUrl.trim())
-                        showConfigDialog = false
-                        autoPairToServer(inputUrl.trim(), inputUser.trim(), inputPass.trim())
+                        val cleaned = serverUrlInput.trim().trimEnd('/')
+                        if (cleaned.isNotEmpty()) {
+                            prefs.edit().putString("server_url", cleaned).apply()
+                            savedServerUrl = cleaned
+                            NetworkUtils.setServerUrl(cleaned)
+                        }
+                        showServerDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue)
+                    colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Indigo)
                 ) {
-                    Text("Save & Connect")
+                    Text("Save")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfigDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
-                }
+                TextButton(onClick = { showServerDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Change Password Dialog
+    if (showChangePasswordDialog) {
+        ChangePasswordDialog(
+            onDismiss = { showChangePasswordDialog = false },
+            onPasswordChanged = {
+                showChangePasswordDialog = false
+                Toast.makeText(context, "App Lock password updated", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    // Disable Uninstall Lock Dialog (requires App Lock password)
+    if (showDisableUninstallDialog) {
+        DisableUninstallLockDialog(
+            onDismiss = { showDisableUninstallDialog = false },
+            onDisabled = {
+                isAdminActive = AppLockManager.isDeviceAdminActive(context)
+                showDisableUninstallDialog = false
+                Toast.makeText(context, "Uninstall lock disabled. You can now uninstall the app.", Toast.LENGTH_LONG).show()
             }
         )
     }
@@ -986,19 +903,323 @@ fun MainScreen() {
 
 @Composable
 private fun TelemetryTile(
-    label: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    title: String,
     value: String,
-    valueColor: Color,
-    modifier: Modifier = Modifier
+    accentColor: Color,
+    accentBg: Color
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(SurfaceSubtle.copy(alpha = 0.65f))
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp),
+        color = DaylightPalette.Surface,
+        border = BorderStroke(1.dp, DaylightPalette.Border)
     ) {
-        Text(label, color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-        Text(value, color = valueColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+            }
+            Column {
+                Text(text = title, fontSize = 12.sp, color = DaylightPalette.TextMuted)
+                Text(
+                    text = value,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = DaylightPalette.TextPrimary
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun AppLockGateScreen(
+    isSetupMode: Boolean,
+    onUnlocked: () -> Unit
+) {
+    val context = LocalContext.current
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = DaylightPalette.Canvas
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = DaylightPalette.Surface,
+                border = BorderStroke(1.dp, DaylightPalette.Border),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(DaylightPalette.IndigoSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = "App Lock",
+                            tint = DaylightPalette.Indigo,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = if (isSetupMode) "Create App Lock Password" else "Unlock AuraFind",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = DaylightPalette.TextPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = if (isSetupMode) {
+                                "This password protects access to AuraFind and is required before uninstalling."
+                            } else {
+                                "Enter your App Lock password to access device security controls."
+                            },
+                            fontSize = 13.sp,
+                            color = DaylightPalette.TextMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            errorMessage = null
+                        },
+                        label = { Text(if (isSetupMode) "New Password (min 4 chars)" else "Password") },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    if (isSetupMode) {
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = {
+                                confirmPassword = it
+                                errorMessage = null
+                            },
+                            label = { Text("Confirm Password") },
+                            singleLine = true,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(onClick = { showPassword = !showPassword }) {
+                            Text(if (showPassword) "Hide password" else "Show password", fontSize = 12.sp)
+                        }
+                    }
+
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage!!,
+                            color = DaylightPalette.Rose,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    Button(
+                        onClick = {
+                            if (isSetupMode) {
+                                when {
+                                    password.length < 4 -> errorMessage = "Password must be at least 4 characters"
+                                    password != confirmPassword -> errorMessage = "Passwords do not match"
+                                    else -> {
+                                        AppLockManager.setPassword(context, password)
+                                        onUnlocked()
+                                    }
+                                }
+                            } else {
+                                if (AppLockManager.verifyPassword(context, password)) {
+                                    onUnlocked()
+                                } else {
+                                    errorMessage = "Incorrect password"
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Indigo)
+                    ) {
+                        Text(
+                            text = if (isSetupMode) "Save & Unlock" else "Unlock",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onPasswordChanged: () -> Unit
+) {
+    val context = LocalContext.current
+    var currentPw by remember { mutableStateOf("") }
+    var newPw by remember { mutableStateOf("") }
+    var confirmPw by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DaylightPalette.Surface,
+        title = { Text("Change App Password", color = DaylightPalette.TextPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = currentPw,
+                    onValueChange = { currentPw = it; errorMsg = null },
+                    label = { Text("Current Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPw,
+                    onValueChange = { newPw = it; errorMsg = null },
+                    label = { Text("New Password (min 4 chars)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPw,
+                    onValueChange = { confirmPw = it; errorMsg = null },
+                    label = { Text("Confirm New Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = DaylightPalette.Rose, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    when {
+                        !AppLockManager.verifyPassword(context, currentPw) -> errorMsg = "Current password is incorrect"
+                        newPw.length < 4 -> errorMsg = "New password must be at least 4 characters"
+                        newPw != confirmPw -> errorMsg = "New passwords do not match"
+                        else -> {
+                            AppLockManager.setPassword(context, newPw)
+                            onPasswordChanged()
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Indigo)
+            ) {
+                Text("Update")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun DisableUninstallLockDialog(
+    onDismiss: () -> Unit,
+    onDisabled: () -> Unit
+) {
+    val context = LocalContext.current
+    var password by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DaylightPalette.Surface,
+        title = { Text("Disable Uninstall Lock", color = DaylightPalette.TextPrimary, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Enter your App Lock password to remove Device Admin protection and allow uninstalling AuraFind.",
+                    fontSize = 13.sp,
+                    color = DaylightPalette.TextSecondary
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; errorMsg = null },
+                    label = { Text("App Lock Password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = DaylightPalette.Rose, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (AppLockManager.verifyPassword(context, password)) {
+                        val removed = AppLockManager.removeDeviceAdmin(context)
+                        if (removed) {
+                            onDisabled()
+                        } else {
+                            errorMsg = "Could not remove Device Admin"
+                        }
+                    } else {
+                        errorMsg = "Incorrect password"
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Rose)
+            ) {
+                Text("Unlock & Disable")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

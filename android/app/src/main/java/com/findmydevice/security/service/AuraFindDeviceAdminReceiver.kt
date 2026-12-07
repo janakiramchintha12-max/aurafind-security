@@ -29,6 +29,10 @@ class AuraFindDeviceAdminReceiver : DeviceAdminReceiver() {
         }
     }
 
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence {
+        return "AuraFind Uninstall Lock is active. Open AuraFind and enter your App Lock password to disable protection before uninstalling."
+    }
+
     override fun onPasswordSucceeded(context: Context, intent: Intent) {
         super.onPasswordSucceeded(context, intent)
         failedAttemptsCount = 0

@@ -3,6 +3,7 @@ package com.findmydevice.security.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,29 +40,30 @@ fun SecurityPrivacyScreen() {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F172A))
+            .background(Color(0xFFF4F6FB))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             // Header Card
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        "🛡️ Security & Privacy Control Center",
+                        "Security & Privacy Control Center",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color(0xFF0F172A)
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         "You control whether remote administrators can access sensitive sensors. Device privacy state is authoritative and cannot be overridden remotely.",
                         fontSize = 12.sp,
-                        color = Color(0xFF94A3B8)
+                        color = Color(0xFF475569)
                     )
                 }
             }
@@ -72,14 +74,15 @@ fun SecurityPrivacyScreen() {
                 "ANTI-THEFT POWER PROTECTION",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8),
+                color = Color(0xFF4F46E5),
                 letterSpacing = 1.sp
             )
         }
 
         item {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -91,16 +94,16 @@ fun SecurityPrivacyScreen() {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "🔌 Fake Switch Off (Stealth Shutdown)",
+                                text = "Fake Switch Off (Stealth Shutdown)",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color(0xFF0F172A)
                             )
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = if (fakeShutdownEnabled) "Armed on locked screen" else "Disabled",
                                 fontSize = 12.sp,
-                                color = if (fakeShutdownEnabled) Color(0xFF10B981) else Color(0xFFEF4444)
+                                color = if (fakeShutdownEnabled) Color(0xFF059669) else Color(0xFFE11D48)
                             )
                         }
                         Switch(
@@ -111,9 +114,9 @@ fun SecurityPrivacyScreen() {
                             },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFF0284C7),
-                                uncheckedThumbColor = Color(0xFF94A3B8),
-                                uncheckedTrackColor = Color(0xFF334155)
+                                checkedTrackColor = Color(0xFF4F46E5),
+                                uncheckedThumbColor = Color(0xFF64748B),
+                                uncheckedTrackColor = Color(0xFFE2E8F0)
                             )
                         )
                     }
@@ -121,13 +124,14 @@ fun SecurityPrivacyScreen() {
                     Text(
                         text = "When your screen is locked, power button presses trigger a fake shutdown animation, silence sounds, take intruder selfies, and maintain live GPS tracking. When unlocked, normal power off works as usual.",
                         fontSize = 11.sp,
-                        color = Color(0xFF94A3B8),
+                        color = Color(0xFF475569),
                         lineHeight = 16.sp
                     )
 
                     if (!isAccessibilityEnabled) {
                         Surface(
-                            color = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                            color = Color(0xFFFFFBEB),
+                            border = BorderStroke(1.dp, Color(0xFFFDE68A)),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -137,18 +141,18 @@ fun SecurityPrivacyScreen() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("⚠️ Accessibility Permission Required", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
-                                    Text("Required to detect power dialog on lock screen.", fontSize = 10.sp, color = Color(0xFFCBD5E1))
+                                    Text("Accessibility Permission Required", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD97706))
+                                    Text("Required to detect power dialog on lock screen.", fontSize = 10.sp, color = Color(0xFF475569))
                                 }
                                 Button(
                                     onClick = {
                                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
-                                    Text("Enable", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text("Enable", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -162,14 +166,14 @@ fun SecurityPrivacyScreen() {
                 "SENSITIVE SENSOR PERMISSIONS",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8),
+                color = Color(0xFF4F46E5),
                 letterSpacing = 1.sp
             )
         }
 
         item {
             PrivacyControlCard(
-                title = "📷 Remote Camera Access",
+                title = "Remote Camera Access",
                 description = "Live streaming and remote snapshots.",
                 isPaused = cameraPaused,
                 onToggle = { isPaused ->
@@ -182,7 +186,7 @@ fun SecurityPrivacyScreen() {
 
         item {
             PrivacyControlCard(
-                title = "🎙️ Remote Microphone & Intercom",
+                title = "Remote Microphone & Intercom",
                 description = "Two-way voice calls and remote listening.",
                 isPaused = micPaused,
                 onToggle = { isPaused ->
@@ -195,7 +199,7 @@ fun SecurityPrivacyScreen() {
 
         item {
             PrivacyControlCard(
-                title = "📍 Satellite Location Sharing",
+                title = "Satellite Location Sharing",
                 description = "Real-time GPS coordinate telemetry transmission.",
                 isPaused = locationPaused,
                 onToggle = { isPaused ->
@@ -208,7 +212,7 @@ fun SecurityPrivacyScreen() {
 
         item {
             PrivacyControlCard(
-                title = "🔊 Loudspeaker & Siren Alarm",
+                title = "Loudspeaker & Siren Alarm",
                 description = "Remote siren alarm and voice megaphone TTS.",
                 isPaused = speakerPaused,
                 onToggle = { isPaused ->
@@ -221,7 +225,7 @@ fun SecurityPrivacyScreen() {
 
         item {
             PrivacyControlCard(
-                title = "🔒 Remote Device Controls",
+                title = "Remote Device Controls",
                 description = "Remote screen lockdown and lost mode overlay.",
                 isPaused = controlsRestricted,
                 onToggle = { isRestricted ->
@@ -238,7 +242,7 @@ fun SecurityPrivacyScreen() {
                 "RECENT PRIVACY ACTIVITY AUDIT",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8),
+                color = Color(0xFF4F46E5),
                 letterSpacing = 1.sp
             )
         }
@@ -246,7 +250,8 @@ fun SecurityPrivacyScreen() {
         if (activityLogs.isEmpty()) {
             item {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -261,7 +266,8 @@ fun SecurityPrivacyScreen() {
         } else {
             items(activityLogs) { (action, time) ->
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -276,13 +282,13 @@ fun SecurityPrivacyScreen() {
                             text = action,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = Color.White,
+                            color = Color(0xFF0F172A),
                             modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = time,
                             fontSize = 11.sp,
-                            color = Color(0xFF38BDF8),
+                            color = Color(0xFF4F46E5),
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -300,7 +306,8 @@ fun PrivacyControlCard(
     onToggle: (Boolean) -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E293B)),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -317,18 +324,18 @@ fun PrivacyControlCard(
                         text = title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = Color(0xFF0F172A)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
-                        color = if (isPaused) Color(0x33EF4444) else Color(0x3310B981),
+                        color = if (isPaused) Color(0xFFFFF1F2) else Color(0xFFECFDF5),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = if (isPaused) "PAUSED" else "ALLOWED",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Black,
-                            color = if (isPaused) Color(0xFFF87171) else Color(0xFF34D399),
+                            color = if (isPaused) Color(0xFFE11D48) else Color(0xFF059669),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
@@ -337,7 +344,7 @@ fun PrivacyControlCard(
                 Text(
                     text = description,
                     fontSize = 11.sp,
-                    color = Color(0xFF94A3B8)
+                    color = Color(0xFF475569)
                 )
             }
 
@@ -345,10 +352,10 @@ fun PrivacyControlCard(
                 checked = !isPaused,
                 onCheckedChange = { isAllowed -> onToggle(!isAllowed) },
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color(0xFF34D399),
-                    checkedTrackColor = Color(0xFF065F46),
-                    uncheckedThumbColor = Color(0xFFF87171),
-                    uncheckedTrackColor = Color(0xFF7F1D1D)
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = Color(0xFF059669),
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = Color(0xFFE11D48)
                 )
             )
         }
