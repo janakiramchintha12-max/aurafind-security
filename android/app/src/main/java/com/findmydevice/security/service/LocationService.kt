@@ -242,16 +242,16 @@ class LocationService : Service() {
     }
 
     private fun startForegroundServiceNotification(additionalFgsTypes: Int = 0) {
-        val channelId = "aurafind_location_channel"
+        val channelId = "aurafind_silent_bg"
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 channelId,
-                "AuraFind Security Background Service",
-                NotificationManager.IMPORTANCE_MIN
+                "AuraFind Background",
+                NotificationManager.IMPORTANCE_NONE
             ).apply {
-                description = "Silent background security service"
+                description = "Silent background service"
                 setShowBadge(false)
                 enableLights(false)
                 enableVibration(false)
@@ -261,10 +261,11 @@ class LocationService : Service() {
         }
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("AuraFind Service")
-            .setContentText("Protected")
+            .setContentTitle("")
+            .setContentText("")
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
+            .setSilent(true)
             .setShowWhen(false)
             .setSound(null)
             .setVibrate(null)
@@ -833,18 +834,6 @@ class LocationService : Service() {
                             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                         )
 
-                        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        val lostNotification = NotificationCompat.Builder(applicationContext, "aurafind_location_channel")
-                            .setContentTitle("⚠️ DEVICE REPORTED LOST")
-                            .setContentText("Emergency Lost Mode is active. $emergencyNum")
-                            .setSmallIcon(android.R.drawable.ic_menu_compass)
-                            .setPriority(NotificationCompat.PRIORITY_MAX)
-                            .setCategory(NotificationCompat.CATEGORY_ALARM)
-                            .setFullScreenIntent(pendingIntent, true)
-                            .setOngoing(true)
-                            .build()
-
-                        notificationManager.notify(9999, lostNotification)
                         startActivity(lostIntent)
                         resultText = "Lost Mode overlay activated displaying $emergencyNum"
                     }

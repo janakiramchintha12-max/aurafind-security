@@ -71,7 +71,6 @@ class MainActivity : ComponentActivity() {
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
             permissionsToRequest.add(Manifest.permission.READ_PHONE_NUMBERS)
         }
 
