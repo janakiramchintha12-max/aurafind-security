@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Plus, RefreshCw, Smartphone, ShieldCheck, Power,
-  Download, QrCode, Copy, Check, Search, X, CheckCircle2, AlertCircle
+import { 
+  Plus, RefreshCw, Smartphone, ShieldCheck, AlertTriangle, Power, 
+  Download, QrCode, Shield, Compass, Video, Volume2, Key, Radio,
+  Copy, Check, Wifi, ExternalLink
 } from 'lucide-react';
 import { devicesApi, commandsApi, connectWebSocket } from '../services/api';
 import { Device } from '../types';
@@ -25,22 +26,25 @@ export const DashboardPage: React.FC = () => {
   const [activeTtsDevice, setActiveTtsDevice] = useState<Device | null>(null);
   const [activeReportDevice, setActiveReportDevice] = useState<Device | null>(null);
   const [alertMsg, setAlertMsg] = useState<{ text: string; type: 'info' | 'success' | 'error' } | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ONLINE' | 'OFFLINE' | 'LOST'>('ALL');
 
+  // Auto-detect best reachable host for phone scanning (Wi-Fi LAN IP if localhost)
   const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
   const defaultBaseUrl = (host === 'localhost' || host === '127.0.0.1')
     ? 'http://192.168.31.94:8080'
-    : (typeof window !== 'undefined' ? window.location.origin : 'https://aurafind-security.onrender.com');
+    : (typeof window !== 'undefined' ? window.location.origin : 'http://192.168.31.94:8080');
 
   const [qrBaseUrl, setQrBaseUrl] = useState(defaultBaseUrl);
   const [qrTab, setQrTab] = useState<'download' | 'pair'>('download');
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const downloadQrUrl = `${qrBaseUrl}/download`;
-  const pairPayload = JSON.stringify({ server_url: qrBaseUrl, auto_pair: true });
+  const pairPayload = JSON.stringify({
+    server_url: qrBaseUrl,
+    auto_pair: true
+  });
+
   const activeQrData = qrTab === 'download' ? downloadQrUrl : pairPayload;
-  const qrImageSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(activeQrData)}`;
+  const qrImageSrc = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=8&data=${encodeURIComponent(activeQrData)}`;
 
   const handleCopyUrl = () => {
     navigator.clipboard.writeText(downloadQrUrl);
@@ -61,6 +65,8 @@ export const DashboardPage: React.FC = () => {
 
   useEffect(() => {
     fetchDevices();
+
+    // Live auto-polling every 3 seconds to keep all numbers and telemetry fresh
     const pollInterval = setInterval(() => {
       fetchDevices();
     }, 3000);
@@ -70,8 +76,8 @@ export const DashboardPage: React.FC = () => {
         fetchDevices();
         if (eventData.event === 'OFFLINE_LOCATIONS_SYNCED') {
           setAlertMsg({
-            text: `Synced ${eventData.synced_count} offline locations for device ${eventData.device_id}`,
-            type: 'success',
+            text: `Synchronized ${eventData.synced_count} offline locations for device ${eventData.device_id}`,
+            type: 'success'
           });
         }
       }
@@ -90,36 +96,36 @@ export const DashboardPage: React.FC = () => {
         commandsApi.dispatch(id, 'HIGH_ACCURACY_MODE'),
         commandsApi.dispatch(id, 'LOCATE_NOW'),
       ]);
-      setAlertMsg({ text: 'Auto-location & high-accuracy GPS fix requested from device.', type: 'info' });
-    } catch {
-      setAlertMsg({ text: 'Failed to send locate command.', type: 'error' });
+      setAlertMsg({ text: 'Auto-location & high-accuracy GPS fix requested from device', type: 'info' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to send locate command', type: 'error' });
     }
   };
 
   const handleRing = async (id: string) => {
     try {
       await commandsApi.dispatch(id, 'PLAY_ALARM', { duration_seconds: 300, max_volume: true });
-      setAlertMsg({ text: 'Max-volume 5-minute alarm started on device.', type: 'info' });
-    } catch {
-      setAlertMsg({ text: 'Failed to start alarm.', type: 'error' });
+      setAlertMsg({ text: 'Max-volume 5-minute alarm started on device (overrides silent mode)', type: 'info' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to send start ring command', type: 'error' });
     }
   };
 
   const handleStopRing = async (id: string) => {
     try {
       await commandsApi.dispatch(id, 'STOP_ALARM');
-      setAlertMsg({ text: 'Alarm silenced on device.', type: 'success' });
-    } catch {
-      setAlertMsg({ text: 'Failed to stop alarm.', type: 'error' });
+      setAlertMsg({ text: 'Silence alarm command sent to device', type: 'success' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to send stop ring command', type: 'error' });
     }
   };
 
   const handleTakeSelfie = async (id: string) => {
     try {
       await commandsApi.dispatch(id, 'CAPTURE_SNAPSHOT');
-      setAlertMsg({ text: 'Silent front-camera snapshot command sent.', type: 'success' });
-    } catch {
-      setAlertMsg({ text: 'Failed to request snapshot.', type: 'error' });
+      setAlertMsg({ text: 'Remote camera selfie snapshot command sent to device!', type: 'success' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to send selfie command', type: 'error' });
     }
   };
 
@@ -130,26 +136,29 @@ export const DashboardPage: React.FC = () => {
       await devicesApi.update(id, { is_lost_mode: !currentLostState });
       fetchDevices();
       setAlertMsg({
-        text: currentLostState ? 'Device unlocked and Lost Mode deactivated.' : 'Lost Mode enabled on device.',
-        type: currentLostState ? 'info' : 'error',
+        text: currentLostState ? 'Lost mode deactivated for device' : 'Emergency Lost Mode enabled on device!',
+        type: currentLostState ? 'info' : 'error'
       });
-    } catch {
-      setAlertMsg({ text: 'Failed to update Lost Mode.', type: 'error' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to update lost mode', type: 'error' });
     }
   };
 
   const handleSecureDevice = async (id: string, message: string, callbackPhone: string) => {
     try {
-      await commandsApi.dispatch(id, 'ENABLE_LOST_MODE', { message, callback_phone: callbackPhone });
+      await commandsApi.dispatch(id, 'ENABLE_LOST_MODE', {
+        message,
+        callback_phone: callbackPhone,
+      });
       await devicesApi.update(id, {
         is_lost_mode: true,
         lost_mode_message: message,
         ...(callbackPhone ? { sim_number: callbackPhone } : {}),
       });
       fetchDevices();
-      setAlertMsg({ text: 'Device locked with custom recovery message & callback number.', type: 'success' });
-    } catch {
-      setAlertMsg({ text: 'Failed to secure device.', type: 'error' });
+      setAlertMsg({ text: 'Device locked with custom recovery message & callback number!', type: 'success' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to secure device', type: 'error' });
     }
   };
 
@@ -163,11 +172,11 @@ export const DashboardPage: React.FC = () => {
       ]);
       fetchDevices();
       setAlertMsg({
-        text: 'Emergency Theft Lockdown triggered: Lock + High-Accuracy GPS + Intruder Selfie + Sync.',
+        text: 'Emergency Theft Lockdown activated: Lost Mode + High-Accuracy GPS + Intruder Selfie + Sync!',
         type: 'error',
       });
-    } catch {
-      setAlertMsg({ text: 'Failed to trigger Emergency Theft Lockdown.', type: 'error' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to execute Emergency Theft Lockdown', type: 'error' });
     }
   };
 
@@ -175,29 +184,29 @@ export const DashboardPage: React.FC = () => {
     try {
       await commandsApi.dispatch(id, enable ? 'TRIGGER_FAKE_SHUTDOWN' : 'REVIVE_DEVICE');
       setAlertMsg({
-        text: enable ? 'Fake Power-Off overlay activated on handset.' : 'Revive screen command sent to handset.',
+        text: enable ? 'Stealth Fake Power-Off overlay activated on handset' : 'Revive screen command sent to handset',
         type: 'info',
       });
-    } catch {
-      setAlertMsg({ text: 'Failed to toggle Fake Power-Off.', type: 'error' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to toggle stealth power-off', type: 'error' });
     }
   };
 
   const handleWipeDevice = async (id: string) => {
     try {
       await commandsApi.dispatch(id, 'WIPE_DEVICE', { confirm: 'ERASE' });
-      setAlertMsg({ text: 'Remote Erase command dispatched to device.', type: 'error' });
-    } catch {
-      setAlertMsg({ text: 'Failed to dispatch Remote Erase.', type: 'error' });
+      setAlertMsg({ text: 'Remote Factory Reset / Erase command dispatched to device!', type: 'error' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to dispatch remote erase command', type: 'error' });
     }
   };
 
   const handleSync = async (id: string) => {
     try {
       await commandsApi.dispatch(id, 'FORCE_SYNC');
-      setAlertMsg({ text: 'Sync request sent to device.', type: 'info' });
-    } catch {
-      setAlertMsg({ text: 'Failed to send sync command.', type: 'error' });
+      setAlertMsg({ text: 'Sync request sent to device', type: 'info' });
+    } catch (e) {
+      setAlertMsg({ text: 'Failed to send sync command', type: 'error' });
     }
   };
 
@@ -206,351 +215,349 @@ export const DashboardPage: React.FC = () => {
     setEnrollmentOpen(true);
   };
 
-  const onlineCount = devices.filter((d) => d.status === 'ONLINE').length;
+  const onlineCount = devices.filter(d => d.status === 'ONLINE').length;
   const offlineCount = devices.length - onlineCount;
-  const lostCount = devices.filter((d) => d.is_lost_mode).length;
-
-  const filteredDevices = devices.filter((d) => {
-    const q = searchQuery.trim().toLowerCase();
-    const matchesQuery =
-      !q ||
-      (d.device_name || '').toLowerCase().includes(q) ||
-      (d.device_model || '').toLowerCase().includes(q) ||
-      (d.sim_number || '').toLowerCase().includes(q);
-    if (!matchesQuery) return false;
-    if (statusFilter === 'ONLINE') return d.status === 'ONLINE';
-    if (statusFilter === 'OFFLINE') return d.status !== 'ONLINE';
-    if (statusFilter === 'LOST') return !!d.is_lost_mode;
-    return true;
-  });
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      {/* Header */}
+      
+      {/* Header stats */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Device Command Center</h1>
-          <p className="text-sm text-slate-500 mt-0.5">
-            {devices.length === 0
-              ? 'Pair your Android phone to start real-time tracking & protection'
-              : `Monitoring ${devices.length} enrolled ${devices.length === 1 ? 'device' : 'devices'}`}
-          </p>
+          <h1 className="text-2xl font-bold text-white tracking-wide">My Devices</h1>
+          <p className="text-sm text-slate-400">Managing {devices.length} registered Android devices</p>
         </div>
 
-        <div className="flex items-center space-x-2.5">
+        <div className="flex items-center space-x-3">
           <button
             onClick={fetchDevices}
-            className="p-2.5 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-xl shadow-sm transition-colors cursor-pointer"
+            className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl transition-all cursor-pointer"
             title="Refresh Devices"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
-
+          
           <button
             onClick={() => handleOpenEnrollment(null)}
-            className="inline-flex items-center space-x-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm transition-all cursor-pointer"
+            className="flex items-center space-x-2 px-4 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-semibold rounded-xl text-sm shadow-lg shadow-cyan-600/30 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Pair Device</span>
+            <span>Pair New Device</span>
           </button>
         </div>
       </div>
 
-      {/* Dismissible Feedback Toast */}
+      {/* Banner alert */}
       {alertMsg && (
-        <div
-          className={`px-4 py-3 rounded-2xl border flex items-center justify-between text-xs font-medium shadow-sm ${
-            alertMsg.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-800'
-              : alertMsg.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-indigo-50 border-indigo-200 text-indigo-800'
-          }`}
-        >
-          <div className="flex items-center space-x-2">
-            {alertMsg.type === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            )}
-            <span>{alertMsg.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setAlertMsg(null)}
-            className="p-1 opacity-60 hover:opacity-100 cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        <div className={`p-4 rounded-xl text-sm border flex items-center justify-between ${
+          alertMsg.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' :
+          alertMsg.type === 'error' ? 'bg-rose-500/10 border-rose-500/30 text-rose-300' :
+          'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+        }`}>
+          <span>{alertMsg.text}</span>
+          <button onClick={() => setAlertMsg(null)} className="font-bold text-xs opacity-70 hover:opacity-100">Dismiss</button>
         </div>
       )}
 
-      {/* Fleet Summary Cards */}
+      {/* Live System Health & Error Finder Panel */}
+      <LiveDiagnosticsPanel
+        device={devices.length > 0 ? devices[0] : null}
+        onRefresh={fetchDevices}
+      />
+
+      {/* Stats Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Total Paired</div>
-            <div className="text-2xl font-bold text-slate-900 mt-0.5">{devices.length}</div>
+        <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 flex items-center space-x-4">
+          <div className="p-3 bg-cyan-500/10 text-cyan-400 rounded-xl">
+            <Smartphone className="w-6 h-6" />
           </div>
-          <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
-            <Smartphone className="w-5 h-5" />
+          <div>
+            <div className="text-2xl font-bold text-white">{devices.length}</div>
+            <div className="text-xs text-slate-400">Total Registered</div>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Online &amp; Active</div>
-            <div className="text-2xl font-bold text-emerald-600 mt-0.5">{onlineCount}</div>
+        <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 flex items-center space-x-4">
+          <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-xl">
+            <ShieldCheck className="w-6 h-6" />
           </div>
-          <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-            <ShieldCheck className="w-5 h-5" />
+          <div>
+            <div className="text-2xl font-bold text-white">{onlineCount}</div>
+            <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+              Active & Powered On
+            </div>
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex items-center justify-between">
-          <div>
-            <div className="text-xs font-medium text-slate-500">Offline / Standby</div>
-            <div className="text-2xl font-bold text-slate-700 mt-0.5">{offlineCount}</div>
+        <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-4 flex items-center space-x-4">
+          <div className="p-3 bg-rose-500/10 text-rose-400 rounded-xl">
+            <Power className="w-6 h-6" />
           </div>
-          <div className="p-3 bg-rose-50 text-rose-600 rounded-xl">
-            <Power className="w-5 h-5" />
+          <div>
+            <div className="text-2xl font-bold text-white">{offlineCount}</div>
+            <div className="text-xs font-semibold text-rose-400 flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+              Switched Off / Inactive
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Live Diagnostics Panel */}
-      <LiveDiagnosticsPanel device={devices[0] || null} onRefresh={fetchDevices} />
-
-      {/* Main Content */}
+      {/* Device Cards Grid */}
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-sm text-slate-500 shadow-sm">
-          Loading your devices...
-        </div>
+        <div className="text-center py-16 text-slate-400">Loading devices...</div>
       ) : devices.length === 0 ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-          {/* Guided Onboarding Steps */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-3xl p-6 sm:p-8 shadow-sm flex flex-col justify-between space-y-6">
-            <div className="space-y-2">
-              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">
-                Quick Setup Guide
-              </span>
-              <h2 className="text-2xl font-bold text-slate-900">Connect your first Android phone</h2>
-              <p className="text-sm text-slate-500">
-                Follow these three quick steps to start locating, ringing, locking, and monitoring your phone in real time.
-              </p>
-            </div>
+        <div className="space-y-6">
+          {/* Hero Welcome Banner */}
+          {/* Hero Welcome Banner with Live QR Scanner */}
+          <div className="bg-gradient-to-br from-slate-800/95 via-slate-900/95 to-cyan-950/40 border border-cyan-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur relative overflow-hidden">
+            <div className="absolute top-0 right-0 w-96 h-96 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none"></div>
+            
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center relative z-10">
+              
+              {/* Left Column: Information & Actions */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="inline-flex items-center space-x-2 px-3 py-1 bg-cyan-500/10 border border-cyan-500/30 rounded-full text-cyan-400 text-xs font-bold">
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Next-Gen Anti-Theft & Handset Security</span>
+                </div>
 
-            <div className="space-y-3">
-              {[
-                {
-                  step: '1',
-                  title: 'Install the AuraFind Android App',
-                  desc: 'Scan the Download QR code on the right or tap Download APK below from your phone browser.',
-                },
-                {
-                  step: '2',
-                  title: 'Link Your Handset',
-                  desc: 'Open AuraFind on your phone and tap Auto-Connect or Scan QR Code to pair with your account.',
-                },
-                {
-                  step: '3',
-                  title: 'Control Remotely Anytime',
-                  desc: 'Track live GPS, trigger a 5-minute max-volume alarm, lock the screen, or stream live audio & camera.',
-                },
-              ].map((item) => (
-                <div key={item.step} className="flex items-start space-x-3.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80">
-                  <div className="w-7 h-7 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
-                    {item.step}
+                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+                  Protect & Track Your Handset in Real-Time
+                </h2>
+
+                <p className="text-slate-300 text-xs sm:text-sm leading-relaxed">
+                  Connect your phone wirelessly with zero USB cables. Scan the QR code with your mobile camera or Google Scanner to download the app, install, and link instantly to your live dashboard.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    onClick={() => handleOpenEnrollment(null)}
+                    className="px-5 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs rounded-xl shadow-xl shadow-cyan-600/30 transition-all flex items-center space-x-2 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Pair Handset via Modal</span>
+                  </button>
+
+                  <a
+                    href="/download/app.apk"
+                    download="AuraFind-Security.apk"
+                    className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs rounded-xl transition-all flex items-center space-x-2"
+                  >
+                    <Download className="w-4 h-4 text-cyan-400" />
+                    <span>Download APK Client</span>
+                  </a>
+                </div>
+
+                <div className="pt-2 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-slate-400">
+                  <div className="flex items-center space-x-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+                    <span>100% Wireless Onboarding</span>
                   </div>
-                  <div>
-                    <div className="text-sm font-semibold text-slate-900">{item.title}</div>
-                    <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">{item.desc}</div>
+                  <div className="flex items-center space-x-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>Google Scanner / Lens Compatible</span>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+                    <span>Silent Background Notifications</span>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                    <span>Multi-Device Tracking</span>
                   </div>
                 </div>
-              ))}
-            </div>
+              </div>
 
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                onClick={() => handleOpenEnrollment(null)}
-                className="inline-flex items-center space-x-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-sm transition-all cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Pair via Modal</span>
-              </button>
-              <a
-                href="/download/app.apk"
-                download="AuraFind-Security.apk"
-                className="inline-flex items-center space-x-2 px-5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl text-sm font-semibold transition-all"
-              >
-                <Download className="w-4 h-4 text-indigo-600" />
-                <span>Download Android APK</span>
-              </a>
+              {/* Right Column: Live Instant Onboarding QR Code */}
+              <div className="lg:col-span-5 flex flex-col items-center">
+                <div className="bg-slate-950/90 border border-cyan-500/40 rounded-2xl p-5 shadow-2xl shadow-cyan-950/50 w-full max-w-sm flex flex-col items-center text-center space-y-3">
+                  
+                  {/* QR Tabs */}
+                  <div className="flex items-center bg-slate-900 border border-slate-800 rounded-xl p-1 w-full text-xs">
+                    <button
+                      onClick={() => setQrTab('download')}
+                      className={`flex-1 py-1.5 rounded-lg font-bold transition-all ${
+                        qrTab === 'download' 
+                          ? 'bg-cyan-600 text-white shadow-md' 
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      1. Download APK
+                    </button>
+                    <button
+                      onClick={() => setQrTab('pair')}
+                      className={`flex-1 py-1.5 rounded-lg font-bold transition-all ${
+                        qrTab === 'pair' 
+                          ? 'bg-cyan-600 text-white shadow-md' 
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      2. Instant Pair
+                    </button>
+                  </div>
+
+                  {/* QR Image Box */}
+                  <div className="p-3 bg-white rounded-2xl shadow-xl border-4 border-cyan-500/20 group relative">
+                    <img
+                      src={qrImageSrc}
+                      alt="AuraFind Fast Onboarding QR Code"
+                      className="w-48 h-48 sm:w-52 sm:h-52 rounded-lg object-contain"
+                    />
+                  </div>
+
+                  {/* Description */}
+                  <div className="space-y-1">
+                    <div className="text-xs font-bold text-white flex items-center justify-center space-x-1.5">
+                      <QrCode className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>
+                        {qrTab === 'download' 
+                          ? 'Scan with Google Scanner / Camera' 
+                          : 'Scan inside AuraFind App'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 max-w-xs leading-relaxed">
+                      {qrTab === 'download' 
+                        ? 'Point mobile camera or Google Scanner here to download APK in seconds.' 
+                        : 'Open installed AuraFind app and tap Scan QR Code to connect.'}
+                    </p>
+                  </div>
+
+                  {/* Host IP & Copy */}
+                  <div className="w-full bg-slate-900/80 border border-slate-800 rounded-xl px-3 py-2 flex items-center justify-between text-[11px] text-slate-300">
+                    <div className="flex items-center space-x-2 truncate">
+                      <Wifi className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                      <span className="font-mono text-cyan-300 truncate">{qrBaseUrl}</span>
+                    </div>
+                    <button
+                      onClick={handleCopyUrl}
+                      className="p-1 hover:text-cyan-300 text-slate-400 transition-colors ml-2"
+                      title="Copy URL"
+                    >
+                      {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+
+                </div>
+              </div>
+
             </div>
           </div>
 
-          {/* Interactive QR Card */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-3xl p-6 shadow-sm flex flex-col justify-between space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2">
-                <QrCode className="w-5 h-5 text-indigo-600" />
-                <span className="text-sm font-bold text-slate-900">Mobile QR Setup</span>
+          {/* 3 Simple Setup Steps */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-5 space-y-2.5">
+              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 text-cyan-400 font-black text-xs flex items-center justify-center">
+                1
               </div>
-              <div className="flex bg-slate-100 rounded-lg p-0.5 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setQrTab('download')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                    qrTab === 'download' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'
-                  }`}
-                >
-                  Download APK
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQrTab('pair')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                    qrTab === 'pair' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'
-                  }`}
-                >
-                  Instant Pair
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center justify-center py-4 bg-slate-50 border border-slate-200 rounded-2xl">
-              <div className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                <img src={qrImageSrc} alt="AuraFind QR Code" className="w-44 h-44" />
-              </div>
-              <p className="text-xs text-slate-500 mt-3 text-center px-4">
-                {qrTab === 'download'
-                  ? 'Scan with your phone camera to download AuraFind.'
-                  : 'Scan inside the AuraFind app to pair immediately.'}
+              <h3 className="text-sm font-bold text-white">Install Handset APK</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Download and install the lightweight APK client on your Android device (Android 8 to Android 14).
               </p>
             </div>
 
-            <div className="space-y-2">
-              <label className="block text-[11px] font-semibold text-slate-500">Server Endpoint URL</label>
-              <div className="flex items-center space-x-2">
-                <input
-                  type="text"
-                  value={qrBaseUrl}
-                  onChange={(e) => setQrBaseUrl(e.target.value)}
-                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-700 font-mono focus:outline-none focus:border-indigo-500"
-                />
-                <button
-                  type="button"
-                  onClick={handleCopyUrl}
-                  className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center space-x-1 cursor-pointer"
-                >
-                  {copiedUrl ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedUrl ? 'Copied' : 'Copy'}</span>
-                </button>
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-5 space-y-2.5">
+              <div className="w-8 h-8 rounded-xl bg-cyan-500/20 text-cyan-400 font-black text-xs flex items-center justify-center">
+                2
               </div>
+              <h3 className="text-sm font-bold text-white">Scan Pairing QR Code</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Click "Pair First Android Device" above to generate your instant QR code and pairing credentials.
+              </p>
+            </div>
+
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-5 space-y-2.5">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 font-black text-xs flex items-center justify-center">
+                3
+              </div>
+              <h3 className="text-sm font-bold text-white">Continuous Protection</h3>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                Receive live GPS fixes, intruder selfies upon wrong PINs, remote siren override, and route history.
+              </p>
             </div>
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
-          {/* Interactive Search & Filter Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl p-3 shadow-sm">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by device name, model, or SIM..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-8 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-indigo-500"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-700 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center space-x-1 bg-slate-100 border border-slate-200 rounded-xl p-1 text-xs font-semibold">
-              {([
-                ['ALL', `All (${devices.length})`],
-                ['ONLINE', `Online (${onlineCount})`],
-                ['OFFLINE', `Offline (${offlineCount})`],
-                ['LOST', `Lost (${lostCount})`],
-              ] as ['ALL' | 'ONLINE' | 'OFFLINE' | 'LOST', string][]).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setStatusFilter(key)}
-                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                    statusFilter === key
-                      ? 'bg-white text-indigo-600 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredDevices.length === 0 ? (
-            <div className="text-center py-12 bg-white border border-slate-200 rounded-2xl text-sm text-slate-500 shadow-sm">
-              No devices match your current filter.
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredDevices.map((device) => (
-                <DeviceCard
-                  key={device.id}
-                  device={device}
-                  onLocate={handleLocate}
-                  onRing={handleRing}
-                  onStopRing={handleStopRing}
-                  onToggleLostMode={handleToggleLostMode}
-                  onSecureDevice={handleSecureDevice}
-                  onEmergencyLockdown={handleEmergencyLockdown}
-                  onFakeShutdown={handleFakeShutdown}
-                  onWipeDevice={handleWipeDevice}
-                  onSync={handleSync}
-                  onTakeSelfie={handleTakeSelfie}
-                  onOpenLiveCamera={(dev) => setActiveCameraDevice(dev)}
-                  onOpenScreenMirror={(dev) => setActiveScreenMirrorDevice(dev)}
-                  onOpenVoiceCall={(dev) => setActiveVoiceDevice(dev)}
-                  onOpenTts={(dev) => setActiveTtsDevice(dev)}
-                  onOpenPoliceReport={(dev) => setActiveReportDevice(dev)}
-                  onOpenPairing={(dev) => handleOpenEnrollment(dev)}
-                />
-              ))}
-            </div>
-          )}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {devices.map((device) => (
+            <DeviceCard
+              key={device.id}
+              device={device}
+              onLocate={handleLocate}
+              onRing={handleRing}
+              onStopRing={handleStopRing}
+              onToggleLostMode={handleToggleLostMode}
+              onSecureDevice={handleSecureDevice}
+              onEmergencyLockdown={handleEmergencyLockdown}
+              onFakeShutdown={handleFakeShutdown}
+              onWipeDevice={handleWipeDevice}
+              onSync={handleSync}
+              onTakeSelfie={handleTakeSelfie}
+              onOpenLiveCamera={(dev) => setActiveCameraDevice(dev)}
+              onOpenScreenMirror={(dev) => setActiveScreenMirrorDevice(dev)}
+              onOpenVoiceCall={(dev) => setActiveVoiceDevice(dev)}
+              onOpenTts={(dev) => setActiveTtsDevice(dev)}
+              onOpenPoliceReport={(dev) => setActiveReportDevice(dev)}
+              onOpenPairing={(dev) => handleOpenEnrollment(dev)}
+            />
+          ))}
         </div>
       )}
 
+      {/* Live Screen Mirror Modal */}
       {activeScreenMirrorDevice && (
-        <LiveScreenMirrorModal device={activeScreenMirrorDevice} onClose={() => setActiveScreenMirrorDevice(null)} />
+        <LiveScreenMirrorModal
+          device={activeScreenMirrorDevice}
+          onClose={() => setActiveScreenMirrorDevice(null)}
+        />
       )}
+
+      {/* Live Camera Stream Modal */}
       {activeCameraDevice && (
-        <LiveCameraStreamModal device={activeCameraDevice} onClose={() => setActiveCameraDevice(null)} />
+        <LiveCameraStreamModal
+          device={activeCameraDevice}
+          onClose={() => setActiveCameraDevice(null)}
+        />
       )}
+
+      {/* Two-Way Voice Call Intercom Modal */}
       {activeVoiceDevice && (
-        <VoiceCallModal device={activeVoiceDevice} onClose={() => setActiveVoiceDevice(null)} />
+        <VoiceCallModal
+          device={activeVoiceDevice}
+          onClose={() => setActiveVoiceDevice(null)}
+        />
       )}
+
+      {/* Remote Voice Megaphone Modal */}
       {activeTtsDevice && (
-        <TtsVoiceModal device={activeTtsDevice} onClose={() => setActiveTtsDevice(null)} />
+        <TtsVoiceModal
+          device={activeTtsDevice}
+          onClose={() => setActiveTtsDevice(null)}
+        />
       )}
+
+      {/* Police & Insurance Theft Report Modal */}
       {activeReportDevice && (
-        <PoliceReportModal device={activeReportDevice} onClose={() => setActiveReportDevice(null)} />
+        <PoliceReportModal
+          device={activeReportDevice}
+          onClose={() => setActiveReportDevice(null)}
+        />
       )}
+
+      {/* Device Enrollment / Pairing Modal */}
       <DeviceEnrollmentModal
         isOpen={enrollmentOpen}
-        onClose={() => setEnrollmentOpen(false)}
-        onSuccess={() => fetchDevices()}
         initialDevice={enrollmentDevice}
+        onClose={() => {
+          setEnrollmentOpen(false);
+          setEnrollmentDevice(null);
+        }}
+        onSuccess={() => {
+          fetchDevices();
+        }}
       />
+
     </div>
   );
 };

@@ -227,13 +227,8 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         configuredCodecRef.current = codecToUse;
         videoDecoderRef.current = decoder;
       } catch (e) {
-        console.error('[WebCodecs] Failed to init VideoDecoder', e);
-        useMjpegFallbackRef.current = true;
-        setUseMjpegFallback(true);
+        console.error('[WebCodecs] Failed to init VideoDecoder:', e);
       }
-    } else {
-      useMjpegFallbackRef.current = true;
-      setUseMjpegFallback(true);
     }
   }, [renderWebCodecsFrame]);
 
@@ -419,14 +414,6 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
         frameCountRef.current = 0;
         byteCountRef.current = 0;
         lastMetricTimeRef.current = now;
-      }
-
-      // Auto-fallback to MJPEG if 8s have elapsed with bytes arriving but zero frames decoded
-      const timeSinceMount = (performance.now() - componentMountTimeRef.current) / 1000;
-      if (timeSinceMount > 8.0 && totalFramesReceivedRef.current === 0 && !useMjpegFallbackRef.current && byteCountRef.current > 0) {
-        console.warn('[HardwareStreamPlayer] WebCodecs rendered 0 frames in 8s, auto-switching to MJPEG stream');
-        useMjpegFallbackRef.current = true;
-        setUseMjpegFallback(true);
       }
     }, 400);
 

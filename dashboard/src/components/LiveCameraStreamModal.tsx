@@ -387,6 +387,7 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
             }`}>
               {streamEngine === 'HARDWARE_GPU' && (
                 <HardwareStreamPlayer
+                  key={currentFacing}
                   deviceId={device.id}
                   streamSource={currentFacing === 'BACK' ? 'CAM_BACK' : 'CAM_FRONT'}
                   rotationDegrees={rotationDegrees}
