@@ -273,7 +273,17 @@ class LocationService : Service() {
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val combinedType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or additionalFgsTypes
+            var activeTypes = additionalFgsTypes
+            if (com.findmydevice.security.util.RealtimeMediaStreamer.isCameraStreamActive()) {
+                activeTypes = activeTypes or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            }
+            if (com.findmydevice.security.util.RealtimeMediaStreamer.isAudioStreamActive()) {
+                activeTypes = activeTypes or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (com.findmydevice.security.util.RealtimeMediaStreamer.isScreenMirrorActive()) {
+                activeTypes = activeTypes or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            }
+            val combinedType = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or activeTypes
             try {
                 startForeground(1001, notification, combinedType)
             } catch (e: Exception) {

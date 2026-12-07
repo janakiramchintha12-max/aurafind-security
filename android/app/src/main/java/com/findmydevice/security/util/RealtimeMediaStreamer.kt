@@ -53,10 +53,10 @@ object RealtimeMediaStreamer {
     private const val SRC_CAM_BACK: Byte  = 0x03
     private const val SRC_MIC: Byte       = 0x04
 
-    // 24kHz wideband voice halves audio bandwidth (384kbps vs 768kbps) to prevent mobile upload lag
+    // 24kHz wideband voice (matches dashboard AudioContext sampleRate: 24000)
     private const val AUDIO_SAMPLE_RATE   = 24_000
-    // 256 samples = 10.67ms @ 24kHz
-    private const val AUDIO_CHUNK_SAMPLES = 256
+    // 960 samples = 40ms @ 24kHz (25 packets/sec) — eliminates WebAudio jitter/clicks
+    private const val AUDIO_CHUNK_SAMPLES = 960
     private const val AUDIO_CHUNK_BYTES   = AUDIO_CHUNK_SAMPLES * 2  // PCM16 = 2 bytes/sample
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -286,12 +286,45 @@ object RealtimeMediaStreamer {
 
     // ── CAMERA ────────────────────────────────────────────────────────────────
 
+    private fun closeCameraResourcesOnly() {
+        isCameraStreaming.set(false)
+        try { cameraCaptureSession?.stopRepeating(); cameraCaptureSession?.close() } catch (_: Exception) {}
+        cameraCaptureSession = null
+        try { cameraDevice?.close() } catch (_: Exception) {}
+        cameraDevice = null
+        try { cameraEncoder?.stop() } catch (_: Exception) {}
+        cameraEncoder = null
+    }
+
+    private fun selectOptimalVideoSize(
+        characteristics: CameraCharacteristics,
+        requestedWidth: Int,
+        requestedHeight: Int
+    ): Pair<Int, Int> {
+        val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val sizes = map?.getOutputSizes(MediaCodec::class.java)
+            ?.filter { it.width <= 1280 && it.height <= 720 && it.width >= 320 && it.height >= 240 && it.width % 2 == 0 && it.height % 2 == 0 }
+            ?: emptyList()
+        if (sizes.isEmpty()) return requestedWidth to requestedHeight
+        // Prefer exact match, else closest to requestedWidth x requestedHeight (preferring 16:9 landscape)
+        val exact = sizes.firstOrNull { it.width == requestedWidth && it.height == requestedHeight }
+        if (exact != null) return exact.width to exact.height
+        val best = sizes.minByOrNull { s ->
+            val areaDiff = kotlin.math.abs((s.width * s.height) - (requestedWidth * requestedHeight))
+            val ratioDiff = kotlin.math.abs((s.width.toFloat() / s.height.toFloat()) - (16f / 9f)) * 100_000f
+            areaDiff + ratioDiff.toInt()
+        } ?: return requestedWidth to requestedHeight
+        return best.width to best.height
+    }
+
     @SuppressLint("MissingPermission")
     fun startCameraStream(
         context: Context, deviceId: String, deviceToken: String,
         facing: String = "FRONT", width: Int = 960, height: Int = 540
     ) {
         if (PrivacyManager.isCameraPaused(context)) return
+        // Always release any existing camera/encoder first to avoid CAMERA_IN_USE
+        closeCameraResourcesOnly()
         currentCameraFacing = facing.uppercase()
         ensureWebSocketConnected(deviceId, deviceToken)
         startCameraBgThread()
@@ -301,10 +334,11 @@ object RealtimeMediaStreamer {
             val pair = CameraStreamManager.findCameraIdForFacing(cameraManager, targetFacing) ?: return
             val targetCameraId = pair.first
             val characteristics = pair.second
+            val (encWidth, encHeight) = selectOptimalVideoSize(characteristics, width, height)
             val sourceId = if (currentCameraFacing == "BACK") SRC_CAM_BACK else SRC_CAM_FRONT
             cameraEncoder = HardwareH264Encoder(
-                width = width, height = height,
-                frameRate = 24, bitRate = 950_000, iFrameIntervalSeconds = 1
+                width = encWidth, height = encHeight,
+                frameRate = 24, bitRate = 1_100_000, iFrameIntervalSeconds = 1
             ) { nalBytes, _, timestampUs -> sendBinaryPacket(PKT_VIDEO, sourceId, timestampUs, nalBytes) }
             val surface = cameraEncoder?.start() ?: return
             cameraManager.openCamera(targetCameraId, object : CameraDevice.StateCallback() {
@@ -318,14 +352,22 @@ object RealtimeMediaStreamer {
                                     val req = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
                                         addTarget(surface)
                                         set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-                                        // Lock FPS to [30,30] - prevents AE algorithm from dropping to 15fps in low light
+                                        set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+                                        val afModes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
+                                        if (afModes.contains(CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
+                                            set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                                        }
                                         val ranges = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
-                                        val preferred = ranges.firstOrNull { it.lower == 30 && it.upper == 30 } ?: ranges.maxByOrNull { it.upper }
+                                        val preferred = ranges.firstOrNull { it.lower == 24 && it.upper == 24 }
+                                            ?: ranges.firstOrNull { it.lower == 30 && it.upper == 30 }
+                                            ?: ranges.filter { it.upper in 24..30 }.maxByOrNull { it.lower }
+                                            ?: ranges.maxByOrNull { it.upper }
                                         if (preferred != null) set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, preferred)
                                     }
                                     session.setRepeatingRequest(req.build(), null, cameraBgHandler)
                                     isCameraStreaming.set(true)
-                                    Log.i(TAG, "[Camera] HW stream active: $currentCameraFacing @ 30fps, 2Mbps CBR")
+                                    cameraEncoder?.requestSyncFrame()
+                                    Log.i(TAG, "[Camera] HW stream active: $currentCameraFacing ${encWidth}x${encHeight}")
                                 } catch (e: Exception) { Log.e(TAG, "[Camera] Request error: ${e.message}") }
                             }
                             override fun onConfigureFailed(session: CameraCaptureSession) { stopCameraStream() }
@@ -386,10 +428,18 @@ object RealtimeMediaStreamer {
         val hwMinBuffer    = AudioRecord.getMinBufferSize(AUDIO_SAMPLE_RATE, channelConfig, encoding)
         val recBufferSize  = maxOf(hwMinBuffer, AUDIO_CHUNK_BYTES * 4)
         try {
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,  // enables hardware AEC
+            var recorder = AudioRecord(
+                MediaRecorder.AudioSource.MIC,
                 AUDIO_SAMPLE_RATE, channelConfig, encoding, recBufferSize
             )
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                try { recorder.release() } catch (_: Exception) {}
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    AUDIO_SAMPLE_RATE, channelConfig, encoding, recBufferSize
+                )
+            }
+            audioRecord = recorder
             if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
                 Log.e(TAG, "[Audio] AudioRecord init failed"); return
             }

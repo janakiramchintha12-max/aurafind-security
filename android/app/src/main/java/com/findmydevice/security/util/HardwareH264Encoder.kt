@@ -62,9 +62,9 @@ class HardwareH264Encoder(
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSeconds)
                 // Zero lookahead - frames are emitted immediately without batching
-                setInteger(MediaFormat.KEY_LATENCY, 0)
+                try { setInteger(MediaFormat.KEY_LATENCY, 0) } catch (_: Exception) {}
                 // Realtime priority - OS prefers this thread for encoding
-                setInteger(MediaFormat.KEY_PRIORITY, 0)
+                try { setInteger(MediaFormat.KEY_PRIORITY, 0) } catch (_: Exception) {}
                 // Prepend SPS/PPS to sync frames for immediate decoder synchronization
                 try { setInteger(MediaFormat.KEY_PREPEND_HEADER_TO_SYNC_FRAMES, 1) } catch (_: Exception) {}
                 // Qualcomm/MediaTek vendor-specific zero-latency flag (no-op on unsupported chipsets)
