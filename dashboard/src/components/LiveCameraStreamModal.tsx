@@ -186,7 +186,7 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
     const renderLoop = (now: number) => {
       if (!active) return;
       const canvas = canvasRef.current;
-      if (canvas && streamEngine !== 'NATIVE_MJPEG' && activeTab === 'STREAM') {
+      if (canvas && activeTab === 'STREAM') {
         const ctx = canvas.getContext('2d', { alpha: false });
         if (ctx) {
           const targetTime = now - bufferDelayMs;
