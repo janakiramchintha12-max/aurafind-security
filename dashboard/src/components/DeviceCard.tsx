@@ -255,35 +255,32 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
         </div>
       </div>
 
-      {/* SIM Phone Number Badge */}
-      <div 
+      {/* Compact SIM Numbers Row */}
+      <div
         onClick={() => {
           setEditName(device.device_name || '');
           setEditModel(device.device_model || '');
           setEditSimNumber(device.sim_number || '');
           setIsEditing(true);
         }}
-        className={`mt-3 px-3 py-2.5 rounded-xl flex items-center justify-between text-xs font-mono transition-all cursor-pointer group ${
-          device.sim_number?.includes('SWAPPED')
-            ? 'bg-amber-950/60 border border-amber-500/80 hover:bg-amber-900/60 text-amber-200'
-            : 'bg-slate-900/90 hover:bg-slate-850 border border-slate-700/70 hover:border-cyan-500/50'
-        }`}
-        title="Click to view/edit SIM card and phone number"
+        className="mt-2.5 px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[11px] bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 hover:border-cyan-500/40 transition-colors cursor-pointer group"
+        title="Click to edit SIM numbers"
       >
-        <span className="flex items-center space-x-1.5 text-slate-300 group-hover:text-white">
-          <Phone className={`w-3.5 h-3.5 ${device.sim_number?.includes('SWAPPED') ? 'text-amber-400 animate-pulse' : 'text-cyan-400'}`} />
-          <span className="font-semibold">
-            {device.sim_number?.includes('SWAPPED') ? '🚨 SIM SWAPPED / NEW SIM:' : '💳 SIM Card / Carrier:'}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Phone className="w-3 h-3 shrink-0 text-cyan-400" />
+          <span className="text-slate-400 font-medium shrink-0">SIM:</span>
+          <span className="font-mono text-slate-200 truncate">
+            {device.sim_number
+              ? device.sim_number.replace(/⚠️\s*SWAPPED:\s*/gi, '').replace(/\s*\|\s*/g, ' • ')
+              : (device.sim_status ? 'Active SIM' : 'No SIM')}
           </span>
-        </span>
-        <div className="flex items-center space-x-1.5">
-          <span className={`font-bold ${
-            device.sim_number?.includes('SWAPPED')
-              ? 'text-amber-300 font-bold'
-              : device.sim_number ? 'text-cyan-300' : 'text-amber-400'
-          }`}>
-            {device.sim_number || (device.sim_status ? 'Active SIM' : 'No SIM Inserted')}
-          </span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {device.sim_number?.includes('SWAPPED') && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold uppercase">
+              Swapped
+            </span>
+          )}
           <Edit3 className="w-3 h-3 text-slate-500 group-hover:text-cyan-400 transition-colors" />
         </div>
       </div>

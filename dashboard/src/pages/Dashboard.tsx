@@ -14,6 +14,7 @@ import { VoiceCallModal } from '../components/VoiceCallModal';
 import { TtsVoiceModal } from '../components/TtsVoiceModal';
 import { PoliceReportModal } from '../components/PoliceReportModal';
 import { LiveDiagnosticsPanel } from '../components/LiveDiagnosticsPanel';
+import { EvidenceVaultPanel } from '../components/EvidenceVaultPanel';
 
 export const DashboardPage: React.FC = () => {
   const [devices, setDevices] = useState<Device[]>([]);
@@ -504,6 +505,8 @@ export const DashboardPage: React.FC = () => {
           ))}
         </div>
       )}
+
+      <EvidenceVaultPanel devices={devices} />
 
       {/* Live Screen Mirror Modal */}
       {activeScreenMirrorDevice && (

@@ -150,6 +150,88 @@ class LocationService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to register simStateReceiver: ${e.message}")
         }
+
+        val preOfflineFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_LOW)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_SHUTDOWN)
+            addAction("android.intent.action.QUICKBOOT_POWEROFF")
+            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+        }
+        try {
+            registerReceiver(preOfflineReceiver, preOfflineFilter)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register preOfflineReceiver: ${e.message}")
+        }
+    }
+
+    @Volatile
+    private var lastPreOfflineCaptureMs: Long = 0L
+
+    private val preOfflineReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_SHUTDOWN, "android.intent.action.QUICKBOOT_POWEROFF" -> {
+                    triggerPreOfflineCapture("DEVICE_SHUTDOWN")
+                }
+                Intent.ACTION_BATTERY_LOW -> {
+                    triggerPreOfflineCapture("BATTERY_LOW")
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+                    val status = intent.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+                    val isCharging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == android.os.BatteryManager.BATTERY_STATUS_FULL
+                    val pct = if (scale > 0) (level * 100f / scale) else 100f
+                    if (!isCharging && level >= 0 && pct <= 12f) {
+                        triggerPreOfflineCapture("CRITICAL_BATTERY_${pct.toInt()}%")
+                    }
+                }
+                Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
+                    val turningOn = intent.getBooleanExtra("state", false)
+                    if (turningOn) {
+                        triggerPreOfflineCapture("AIRPLANE_MODE_ON")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun triggerPreOfflineCapture(reason: String) {
+        val now = System.currentTimeMillis()
+        val cooldownMs = if (reason == "DEVICE_SHUTDOWN") 10_000L else 600_000L
+        if (now - lastPreOfflineCaptureMs < cooldownMs) return
+        lastPreOfflineCaptureMs = now
+
+        val prefs = getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
+        val devId = prefs.getString("device_id", null) ?: return
+        val devTok = prefs.getString("device_token", null) ?: return
+        val svc = apiService ?: setupActiveApiService()
+
+        Log.w(TAG, "[PreOffline] Triggering emergency evidence capture ($reason)")
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                if (!PrivacyManager.isCameraPaused(applicationContext)) {
+                    com.findmydevice.security.util.CameraStreamManager.captureSnapshot(
+                        applicationContext, svc, devId, devTok, "FRONT"
+                    )
+                    delay(1800L)
+                    if (!PrivacyManager.isMicPaused(applicationContext)) {
+                        com.findmydevice.security.util.HdVideoRecorder.startRecording(
+                            applicationContext, svc, devId, devTok, "FRONT", 8
+                        )
+                    }
+                } else if (!PrivacyManager.isMicPaused(applicationContext)) {
+                    com.findmydevice.security.util.HdAudioRecorder.startRecording(
+                        applicationContext, svc, devId, devTok, 8
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "[PreOffline] Capture error: ${e.message}")
+            }
+        }
     }
 
     private fun acquireWakeLock() {
@@ -1046,6 +1128,7 @@ class LocationService : Service() {
         controlWebSocket = null
         try { unregisterReceiver(screenStateReceiver) } catch (e: Exception) {}
         try { unregisterReceiver(simStateReceiver) } catch (e: Exception) {}
+        try { unregisterReceiver(preOfflineReceiver) } catch (e: Exception) {}
     }
 
 

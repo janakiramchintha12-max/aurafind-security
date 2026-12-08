@@ -79,3 +79,19 @@ def list_snapshots(
         .all()
     )
     return snapshots
+
+@router.delete("/{device_id}/snapshots/{snapshot_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_snapshot(
+    snapshot_id: str,
+    device: Device = Depends(verify_device_ownership),
+    db: Session = Depends(get_db)
+):
+    snap = db.query(Snapshot).filter(
+        Snapshot.id == snapshot_id,
+        Snapshot.device_id == device.id
+    ).first()
+    if not snap:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Snapshot not found")
+    db.delete(snap)
+    db.commit()
+    return None

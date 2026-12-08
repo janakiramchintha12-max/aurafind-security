@@ -133,6 +133,9 @@ export const snapshotsApi = {
     const res = await api.get(`/devices/${deviceId}/snapshots`);
     return res.data;
   },
+  delete: async (deviceId: string, snapshotId: string): Promise<void> => {
+    await api.delete(`/devices/${deviceId}/snapshots/${snapshotId}`);
+  },
 };
 
 export const cameraApi = {
@@ -164,6 +167,9 @@ export const audioApi = {
   },
   deleteRecording: async (deviceId: string, recordingId: string): Promise<void> => {
     await api.delete(`/devices/${deviceId}/audio/recordings/${recordingId}`);
+  },
+  getStreamUrl: (deviceId: string, recordingId: string): string => {
+    return `/api/v1/devices/${deviceId}/audio/recordings/${recordingId}/stream`;
   }
 };
 
