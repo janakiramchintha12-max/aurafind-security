@@ -175,8 +175,8 @@ fun MainScreen() {
             statusText = "Connecting..."
             try {
                 NetworkUtils.setServerUrl(targetServerUrl)
-                val user = prefs.getString("username", "chinnu") ?: "chinnu"
-                val pass = prefs.getString("password", "chinnu") ?: "chinnu"
+                val user = prefs.getString("username", "admin") ?: "admin"
+                val pass = prefs.getString("password", "janaki@12") ?: "janaki@12"
                 val req = AutoPairRequest(
                     username = user,
                     password = pass,

@@ -141,10 +141,10 @@ def wipe_all_devices(
         db.query(Geofence).delete(synchronize_session=False)
         db.query(AuditLog).delete(synchronize_session=False)
         # Remove all other accounts - keep strictly single clean admin account
-        db.query(User).filter(User.email != "chinnu").delete(synchronize_session=False)
-        admin_user = db.query(User).filter(User.email == "chinnu").first()
+        db.query(User).filter(User.email != "admin").delete(synchronize_session=False)
+        admin_user = db.query(User).filter(User.email == "admin").first()
         if admin_user:
-            admin_user.hashed_password = get_password_hash("chinnu")
+            admin_user.hashed_password = get_password_hash("janaki@12")
             admin_user.id = f"admin-{uuid.uuid4().hex[:12]}"
 
     db.commit()
@@ -541,12 +541,12 @@ def purge_all_devices(
         clear_registry()
         db.query(AuditLog).delete(synchronize_session=False)
         # Remove all other accounts - keep strictly single clean admin account
-        db.query(User).filter(User.email != "chinnu").delete(synchronize_session=False)
-        admin_user = db.query(User).filter(User.email == "chinnu").first()
+        db.query(User).filter(User.email != "admin").delete(synchronize_session=False)
+        admin_user = db.query(User).filter(User.email == "admin").first()
         if admin_user:
             from app.core.security import get_password_hash
             import uuid
-            admin_user.hashed_password = get_password_hash("chinnu")
+            admin_user.hashed_password = get_password_hash("janaki@12")
             admin_user.id = f"admin-{uuid.uuid4().hex[:12]}"
     else:
         db.query(AuditLog).filter(AuditLog.user_id == current_user.id).delete(synchronize_session=False)

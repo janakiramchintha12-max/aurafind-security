@@ -26,21 +26,21 @@ def init_fresh_platform_state():
         # Clear only stale transient commands on startup; preserve user accounts & captured media
         db.query(Command).delete(synchronize_session=False)
 
-        chinnu_user = db.query(User).filter(User.email == "chinnu").first()
-        if not chinnu_user:
-            legacy_admin = db.query(User).filter(User.email == "admin").first()
-            if legacy_admin:
-                legacy_admin.email = "chinnu"
-                legacy_admin.hashed_password = get_password_hash("chinnu")
+        admin_user = db.query(User).filter(User.email == "admin").first()
+        if not admin_user:
+            legacy_chinnu = db.query(User).filter(User.email == "chinnu").first()
+            if legacy_chinnu:
+                legacy_chinnu.email = "admin"
+                legacy_chinnu.hashed_password = get_password_hash("janaki@12")
             else:
-                chinnu_user = User(
-                    email="chinnu",
-                    hashed_password=get_password_hash("chinnu"),
+                admin_user = User(
+                    email="admin",
+                    hashed_password=get_password_hash("janaki@12"),
                     full_name="Administrator"
                 )
-                db.add(chinnu_user)
+                db.add(admin_user)
         else:
-            chinnu_user.hashed_password = get_password_hash("chinnu")
+            admin_user.hashed_password = get_password_hash("janaki@12")
         db.commit()
     except Exception as e:
         db.rollback()
