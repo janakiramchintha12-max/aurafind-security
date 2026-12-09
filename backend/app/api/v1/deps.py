@@ -62,7 +62,7 @@ def verify_device_ownership(
     device = db.query(Device).filter(Device.id == device_id).first()
     if not device:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found")
-    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin"}
+    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin", "chinnu"}
     if current_user.email not in ADMIN_ACCOUNTS and current_user.id not in {"founder-ceo-uuid", "janakiram12-user-uuid", "default-admin-uuid"}:
         if device.user_id != current_user.id:
             raise HTTPException(

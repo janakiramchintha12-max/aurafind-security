@@ -168,7 +168,7 @@ async def binary_stream_websocket(
             if not user:
                 await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
                 return
-            ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin"}
+            ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin", "chinnu"}
             is_admin = user.email in ADMIN_ACCOUNTS or user.id in {"founder-ceo-uuid", "janakiram12-user-uuid", "default-admin-uuid"}
             if is_admin:
                 device = db.query(Device).filter(

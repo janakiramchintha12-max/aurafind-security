@@ -580,8 +580,8 @@ class LocationService : Service() {
 
     private suspend fun performAutoPair(service: ApiService, prefs: SharedPreferences): Boolean {
         return try {
-            val user = prefs.getString("username", "admin") ?: "admin"
-            val pass = prefs.getString("password", "admin") ?: "admin"
+            val user = prefs.getString("username", "chinnu") ?: "chinnu"
+            val pass = prefs.getString("password", "chinnu") ?: "chinnu"
             val autoPairRes = service.autoPair(
                 AutoPairRequest(
                     username = user,

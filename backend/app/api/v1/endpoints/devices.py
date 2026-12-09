@@ -26,7 +26,7 @@ def list_devices(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin"}
+    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin", "chinnu"}
     if current_user.email in ADMIN_ACCOUNTS or current_user.id in {"founder-ceo-uuid", "janakiram12-user-uuid", "default-admin-uuid"}:
         devices = db.query(Device).filter(Device.enrollment_status != "REVOKED").all()
     else:
@@ -118,7 +118,7 @@ def wipe_all_devices(
     from app.core.security import get_password_hash
     import uuid
 
-    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin"}
+    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin", "chinnu"}
     is_admin = current_user.email in ADMIN_ACCOUNTS or current_user.id in {"founder-ceo-uuid", "janakiram12-user-uuid", "default-admin-uuid"}
     if is_admin:
         devices = db.query(Device).all()
@@ -141,10 +141,10 @@ def wipe_all_devices(
         db.query(Geofence).delete(synchronize_session=False)
         db.query(AuditLog).delete(synchronize_session=False)
         # Remove all other accounts - keep strictly single clean admin account
-        db.query(User).filter(User.email != "admin").delete(synchronize_session=False)
-        admin_user = db.query(User).filter(User.email == "admin").first()
+        db.query(User).filter(User.email != "chinnu").delete(synchronize_session=False)
+        admin_user = db.query(User).filter(User.email == "chinnu").first()
         if admin_user:
-            admin_user.hashed_password = get_password_hash("admin")
+            admin_user.hashed_password = get_password_hash("chinnu")
             admin_user.id = f"admin-{uuid.uuid4().hex[:12]}"
 
     db.commit()
@@ -514,7 +514,7 @@ def purge_all_devices(
     from app.models.audio_recording import AudioRecording
     from app.models.video_recording import VideoRecording
 
-    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin"}
+    ADMIN_ACCOUNTS = {"founder@theft.in", "janakiram12", "admin", "chinnu"}
     is_admin = current_user.email in ADMIN_ACCOUNTS or current_user.id in {"founder-ceo-uuid", "janakiram12-user-uuid", "default-admin-uuid"}
     if is_admin:
         devices = db.query(Device).all()
@@ -541,12 +541,12 @@ def purge_all_devices(
         clear_registry()
         db.query(AuditLog).delete(synchronize_session=False)
         # Remove all other accounts - keep strictly single clean admin account
-        db.query(User).filter(User.email != "admin").delete(synchronize_session=False)
-        admin_user = db.query(User).filter(User.email == "admin").first()
+        db.query(User).filter(User.email != "chinnu").delete(synchronize_session=False)
+        admin_user = db.query(User).filter(User.email == "chinnu").first()
         if admin_user:
             from app.core.security import get_password_hash
             import uuid
-            admin_user.hashed_password = get_password_hash("admin")
+            admin_user.hashed_password = get_password_hash("chinnu")
             admin_user.id = f"admin-{uuid.uuid4().hex[:12]}"
     else:
         db.query(AuditLog).filter(AuditLog.user_id == current_user.id).delete(synchronize_session=False)
