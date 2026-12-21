@@ -33,8 +33,10 @@ class SyncWorker(
             }
 
             // 2. Sync any pending offline records to cloud
+            com.findmydevice.security.util.NetworkUtils.init(applicationContext)
+            val baseUrl = com.findmydevice.security.util.NetworkUtils.BASE_URL
             val retrofit = Retrofit.Builder()
-                .baseUrl(CLOUD_BASE_URL)
+                .baseUrl(baseUrl)
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
             val apiService = retrofit.create(ApiService::class.java)

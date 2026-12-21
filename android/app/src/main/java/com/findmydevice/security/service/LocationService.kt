@@ -594,7 +594,7 @@ class LocationService : Service() {
                     }
                 }
 
-                delay(1200L) // 1.2s ultra-responsive poll loop
+                delay(20_000L) // 20s battery-safe heartbeat (WebSocket delivers instant commands)
             }
         }
     }
@@ -1148,6 +1148,29 @@ class LocationService : Service() {
             }
         } catch (_: Exception) {
             false
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        try {
+            val restartIntent = Intent(applicationContext, LocationService::class.java).apply {
+                setPackage(packageName)
+            }
+            val pi = PendingIntent.getService(
+                applicationContext,
+                1002,
+                restartIntent,
+                PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val am = getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
+            am.set(
+                android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                android.os.SystemClock.elapsedRealtime() + 2000L,
+                pi
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "onTaskRemoved restart schedule failed: ${e.message}")
         }
     }
 
