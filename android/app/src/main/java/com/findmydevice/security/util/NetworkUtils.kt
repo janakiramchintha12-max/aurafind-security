@@ -30,7 +30,7 @@ data class SimStatusResult(
 )
 
 object NetworkUtils {
-    const val DEFAULT_CLOUD_URL = "https://aurafind-security.onrender.com/"
+    const val DEFAULT_CLOUD_URL = "https://aurafind-security-fzux.onrender.com/"
 
     @Volatile
     private var customBaseUrl: String? = null

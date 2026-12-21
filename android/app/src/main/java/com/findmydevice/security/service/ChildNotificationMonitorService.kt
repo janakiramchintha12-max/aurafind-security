@@ -34,7 +34,7 @@ class ChildNotificationMonitorService : NotificationListenerService() {
     private fun getApiService(): ApiService {
         if (apiService == null) {
             val retrofit = Retrofit.Builder()
-                .baseUrl("https://aurafind-security.onrender.com/")
+                .baseUrl("https://aurafind-security-fzux.onrender.com/")
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
             apiService = retrofit.create(ApiService::class.java)

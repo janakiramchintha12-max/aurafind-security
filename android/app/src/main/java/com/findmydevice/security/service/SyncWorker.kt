@@ -16,7 +16,7 @@ class SyncWorker(
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
-    private val CLOUD_BASE_URL = "https://aurafind-security.onrender.com/"
+    private val CLOUD_BASE_URL = "https://aurafind-security-fzux.onrender.com/"
 
     override suspend fun doWork(): Result {
         return try {

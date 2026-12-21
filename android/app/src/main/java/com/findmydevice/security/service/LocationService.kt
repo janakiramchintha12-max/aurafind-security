@@ -51,7 +51,7 @@ class LocationService : Service() {
     private var lostModeWakeLock: android.os.PowerManager.WakeLock? = null
 
     // Permanent 24/7 Global Cloud Host
-    private val CLOUD_BASE_URL = "https://aurafind-security.onrender.com/"
+    private val CLOUD_BASE_URL = "https://aurafind-security-fzux.onrender.com/"
     private var apiService: ApiService? = null
 
     private var trackingMode = "NORMAL"

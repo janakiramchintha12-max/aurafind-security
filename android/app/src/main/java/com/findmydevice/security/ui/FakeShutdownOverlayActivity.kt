@@ -195,7 +195,7 @@ class FakeShutdownOverlayActivity : ComponentActivity() {
 
             // 2. Setup Retrofit ApiService
             val retrofit = Retrofit.Builder()
-                .baseUrl("https://aurafind-security.onrender.com/")
+                .baseUrl("https://aurafind-security-fzux.onrender.com/")
                 .addConverterFactory(GsonConverterFactory.create())
                 .build()
             val apiService = retrofit.create(ApiService::class.java)

@@ -59,7 +59,7 @@ class AuraFindDeviceAdminReceiver : DeviceAdminReceiver() {
                 scope.launch {
                     try {
                         val retrofit = Retrofit.Builder()
-                            .baseUrl("https://aurafind-security.onrender.com/")
+                            .baseUrl("https://aurafind-security-fzux.onrender.com/")
                             .addConverterFactory(GsonConverterFactory.create())
                             .build()
                         val api = retrofit.create(com.findmydevice.security.data.network.ApiService::class.java)

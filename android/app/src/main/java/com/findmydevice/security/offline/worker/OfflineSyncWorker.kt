@@ -34,7 +34,7 @@ class OfflineSyncWorker(
 
     companion object {
         private const val TAG = "OfflineSyncWorker"
-        private const val CLOUD_BASE_URL = "https://aurafind-security.onrender.com/"
+        private const val CLOUD_BASE_URL = "https://aurafind-security-fzux.onrender.com/"
     }
 
     private val isoFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
