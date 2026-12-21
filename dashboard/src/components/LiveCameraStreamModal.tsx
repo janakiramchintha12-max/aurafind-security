@@ -179,6 +179,16 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
     };
   }, [device.id, activeTab, streamEngine]);
 
+  // Auto-stop live camera after 3 minutes to protect Render free bandwidth quota
+  useEffect(() => {
+    if (activeTab !== 'STREAM') return;
+    const autoStopTimer = setTimeout(() => {
+      commandsApi.dispatch(device.id, 'STOP_CAMERA_STREAM').catch(() => {});
+      onClose();
+    }, 180_000);
+    return () => clearTimeout(autoStopTimer);
+  }, [device.id, activeTab, onClose]);
+
   // 60 FPS Jitter-Buffered Playout Render Loop (Only for legacy SMOOTH_BUFFER mode)
   useEffect(() => {
     if (streamEngine !== 'SMOOTH_BUFFER' || activeTab !== 'STREAM') return;

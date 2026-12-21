@@ -154,12 +154,18 @@ class LocationService : Service() {
         val preOfflineFilter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_SHUTDOWN)
             addAction("android.intent.action.QUICKBOOT_POWEROFF")
             addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            addAction("com.findmydevice.security.ACTION_STAGE_DEMO")
         }
         try {
-            registerReceiver(preOfflineReceiver, preOfflineFilter)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(preOfflineReceiver, preOfflineFilter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(preOfflineReceiver, preOfflineFilter)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to register preOfflineReceiver: ${e.message}")
         }
@@ -194,6 +200,21 @@ class LocationService : Service() {
                     if (turningOn) {
                         triggerPreOfflineCapture("AIRPLANE_MODE_ON")
                     }
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    val prefs = getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
+                    val guardOn = prefs.getBoolean("charger_guard_enabled", false)
+                    val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                    if (guardOn && (km?.isKeyguardLocked == true)) {
+                        if (!PrivacyManager.isSpeakerPaused(applicationContext)) {
+                            AudioAlarmManager.playAlarm(applicationContext, 6)
+                        }
+                        triggerPreOfflineCapture("CHARGER_UNPLUGGED_LOCKED")
+                    }
+                }
+                "com.findmydevice.security.ACTION_STAGE_DEMO" -> {
+                    lastPreOfflineCaptureMs = 0L
+                    triggerPreOfflineCapture("STAGE_DEMO")
                 }
             }
         }
@@ -648,6 +669,11 @@ class LocationService : Service() {
                 "STOP_ALARM" -> {
                     AudioAlarmManager.stopAlarm()
                     resultText = "Alarm tone silenced"
+                }
+                "SIMULATE_THEFT_DEMO" -> {
+                    lastPreOfflineCaptureMs = 0L
+                    triggerPreOfflineCapture("REMOTE_STAGE_DEMO")
+                    resultText = "Stage demo capture triggered (front photo + video/audio)"
                 }
                 "SPEAK_TEXT" -> {
                     if (PrivacyManager.isSpeakerPaused(applicationContext)) {

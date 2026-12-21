@@ -128,6 +128,7 @@ fun MainScreen() {
 
     var isLocationPaused by remember { mutableStateOf(PrivacyManager.isLocationPaused(context)) }
     var locationStateLabel by remember { mutableStateOf(PrivacyManager.getLocationState(context)) }
+    var chargerGuardEnabled by remember { mutableStateOf(prefs.getBoolean("charger_guard_enabled", false)) }
     var isSyncing by remember { mutableStateOf(false) }
     var statusText by remember { mutableStateOf(if (savedDeviceId != null) "Connected" else "Standby") }
 
@@ -520,6 +521,47 @@ fun MainScreen() {
                             lineHeight = 18.sp
                         )
 
+                        // Charger-Unplug Theft Guard Row
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = DaylightPalette.SurfaceMuted,
+                            border = BorderStroke(1.dp, DaylightPalette.Border)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Charger-Unplug Theft Guard",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = DaylightPalette.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Sounds alarm & captures evidence if unplugged while locked",
+                                        fontSize = 12.sp,
+                                        color = DaylightPalette.TextMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = chargerGuardEnabled,
+                                    onCheckedChange = { enabled ->
+                                        chargerGuardEnabled = enabled
+                                        prefs.edit().putBoolean("charger_guard_enabled", enabled).apply()
+                                        Toast.makeText(
+                                            context,
+                                            if (enabled) "Charger-Unplug Guard armed" else "Charger-Unplug Guard disarmed",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -756,6 +798,47 @@ fun MainScreen() {
                             }
                         }
 
+                        // Charger-Unplug Theft Guard Row
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = DaylightPalette.SurfaceMuted,
+                            border = BorderStroke(1.dp, DaylightPalette.Border)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Charger-Unplug Theft Guard",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = DaylightPalette.TextPrimary
+                                    )
+                                    Text(
+                                        text = "Sounds alarm & captures evidence if unplugged while locked",
+                                        fontSize = 12.sp,
+                                        color = DaylightPalette.TextMuted
+                                    )
+                                }
+                                Switch(
+                                    checked = chargerGuardEnabled,
+                                    onCheckedChange = { enabled ->
+                                        chargerGuardEnabled = enabled
+                                        prefs.edit().putBoolean("charger_guard_enabled", enabled).apply()
+                                        Toast.makeText(
+                                            context,
+                                            if (enabled) "Charger-Unplug Guard armed" else "Charger-Unplug Guard disarmed",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -807,6 +890,30 @@ fun MainScreen() {
                                     fontSize = 13.sp
                                 )
                             }
+                        }
+
+                        Button(
+                            onClick = {
+                                if (savedDeviceId == null) {
+                                    Toast.makeText(context, "Link device first to send demo evidence", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    startForegroundTracking()
+                                    val demoIntent = Intent("com.findmydevice.security.ACTION_STAGE_DEMO").apply {
+                                        setPackage(context.packageName)
+                                    }
+                                    context.sendBroadcast(demoIntent)
+                                    Toast.makeText(
+                                        context,
+                                        "Stage Demo triggered: capturing photo + 8s video to Evidence Vault",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Indigo)
+                        ) {
+                            Text("Run TechFest Stage Demo (Photo + Video)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }

@@ -67,10 +67,19 @@ export const DashboardPage: React.FC = () => {
   useEffect(() => {
     fetchDevices();
 
-    // Live auto-polling every 3 seconds to keep all numbers and telemetry fresh
+    // Bandwidth-friendly 15s fallback polling (pauses when tab is hidden; WebSockets push instant updates)
     const pollInterval = setInterval(() => {
-      fetchDevices();
-    }, 3000);
+      if (!document.hidden) {
+        fetchDevices();
+      }
+    }, 15000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        fetchDevices();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     const cleanupWs = connectWebSocket((eventData) => {
       if (eventData.event === 'DEVICE_STATUS_UPDATE' || eventData.event === 'NEW_LOCATION' || eventData.event === 'OFFLINE_LOCATIONS_SYNCED') {
@@ -86,6 +95,7 @@ export const DashboardPage: React.FC = () => {
 
     return () => {
       clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisibility);
       cleanupWs();
     };
   }, []);

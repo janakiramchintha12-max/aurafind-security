@@ -90,13 +90,20 @@ export const PoliceReportModal: React.FC<PoliceReportModalProps> = ({ device, sn
             <div className="bg-slate-100 p-4 rounded-xl space-y-2 text-xs font-mono">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <span className="text-slate-500">Latitude:</span> <span className="font-bold text-slate-900">{device.last_latitude ?? '14.0415'}</span>
+                  <span className="text-slate-500">Latitude:</span>{' '}
+                  <span className="font-bold text-slate-900">
+                    {device.last_latitude != null ? device.last_latitude.toFixed(6) : 'No GPS fix yet'}
+                  </span>
                 </div>
                 <div>
-                  <span className="text-slate-500">Longitude:</span> <span className="font-bold text-slate-900">{device.last_longitude ?? '79.2625'}</span>
+                  <span className="text-slate-500">Longitude:</span>{' '}
+                  <span className="font-bold text-slate-900">
+                    {device.last_longitude != null ? device.last_longitude.toFixed(6) : 'No GPS fix yet'}
+                  </span>
                 </div>
                 <div>
-                  <span className="text-slate-500">Battery Level:</span> <span className="font-bold text-slate-900">{device.battery_pct}%</span>
+                  <span className="text-slate-500">Battery Level:</span>{' '}
+                  <span className="font-bold text-slate-900">{Math.round(device.battery_pct ?? 0)}%</span>
                 </div>
                 <div>
                   <span className="text-slate-500">Network Interface:</span> <span className="font-bold text-slate-900">{device.network_type || 'CELLULAR 4G/5G'}</span>

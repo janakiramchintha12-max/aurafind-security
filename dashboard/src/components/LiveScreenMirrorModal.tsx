@@ -30,7 +30,7 @@ export const LiveScreenMirrorModal: React.FC<LiveScreenMirrorModalProps> = ({ de
     resolution: '720p HD'
   });
 
-  // 1. Dispatch START_SCREEN_MIRROR command on mount
+  // 1. Dispatch START_SCREEN_MIRROR command on mount (+ 3-min bandwidth safety timeout)
   useEffect(() => {
     const startMirroring = async () => {
       try {
@@ -41,10 +41,16 @@ export const LiveScreenMirrorModal: React.FC<LiveScreenMirrorModalProps> = ({ de
     };
     startMirroring();
 
+    const autoStopTimer = setTimeout(() => {
+      commandsApi.dispatch(device.id, 'STOP_SCREEN_MIRROR').catch(() => {});
+      onClose();
+    }, 180_000);
+
     return () => {
+      clearTimeout(autoStopTimer);
       commandsApi.dispatch(device.id, 'STOP_SCREEN_MIRROR').catch(() => {});
     };
-  }, [device.id]);
+  }, [device.id, onClose]);
 
   const toggleAmbientAudio = async () => {
     try {
