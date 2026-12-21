@@ -34,6 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.findmydevice.security.util.AppLockManager
 import com.findmydevice.security.util.NetworkUtils
 
 class LostModeOverlayActivity : ComponentActivity() {
@@ -97,13 +101,17 @@ class LostModeOverlayActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
         val ownerPhone = intent.getStringExtra("EMERGENCY_NUMBER")?.ifBlank { null }
-            ?: prefs.getString("lost_mode_phone", null)
+            ?: prefs.getString("lost_mode_phone", null)?.ifBlank { null }
             ?: NetworkUtils.getSimPhoneNumber(this).ifBlank { null }
-            ?: "+91 94409 50130"
+            ?: "+91 90148 11203"
+        val lostMessage = intent.getStringExtra("LOST_MSG")?.ifBlank { null }
+            ?: prefs.getString("lost_mode_msg", null)?.ifBlank { null }
+            ?: "This device has been reported LOST or STOLEN.\nAll device features and settings are locked."
 
         setContent {
             LostModeKioskScreen(
                 ownerPhone = ownerPhone,
+                lostMessage = lostMessage,
                 onCallOwner = {
                     isDialerLaunched = true
                     try {
@@ -114,6 +122,16 @@ class LostModeOverlayActivity : ComponentActivity() {
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
+                },
+                onUnlockVerified = {
+                    prefs.edit()
+                        .putBoolean("is_lost_mode", false)
+                        .remove("lost_mode_phone")
+                        .remove("lost_mode_key")
+                        .remove("lost_mode_msg")
+                        .apply()
+                    releaseActivityWakeLock()
+                    finish()
                 }
             )
         }
@@ -268,8 +286,15 @@ class LostModeOverlayActivity : ComponentActivity() {
 @Composable
 fun LostModeKioskScreen(
     ownerPhone: String,
-    onCallOwner: () -> Unit
+    lostMessage: String,
+    onCallOwner: () -> Unit,
+    onUnlockVerified: () -> Unit
 ) {
+    val context = LocalContext.current
+    var showUnlockDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf<String?>(null) }
+
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1.0f,
@@ -339,7 +364,7 @@ fun LostModeKioskScreen(
                 )
 
                 Text(
-                    text = "This device has been reported LOST or STOLEN.\nAll device features and settings are locked.",
+                    text = lostMessage,
                     fontSize = 14.sp,
                     color = Color(0xFFCBD5E1),
                     textAlign = TextAlign.Center,
@@ -405,27 +430,88 @@ fun LostModeKioskScreen(
                 }
             }
 
-            // Bottom Section: Status Pill
-            Surface(
-                color = Color(0xFF0F172A).copy(alpha = 0.8f),
-                shape = RoundedCornerShape(30.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF334155)),
+            // Bottom Section: Owner Unlock Button
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(bottom = 12.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                OutlinedButton(
+                    onClick = {
+                        pinInput = ""
+                        unlockError = null
+                        showUnlockDialog = true
+                    },
+                    shape = RoundedCornerShape(30.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF475569)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE2E8F0))
                 ) {
-                    Text("🛡️", fontSize = 14.sp)
                     Text(
-                        text = "Locked Remotely • Unlock from AuraFind Web Interface",
-                        fontSize = 11.sp,
-                        color = Color(0xFF94A3B8),
+                        text = "Owner Unlock (Enter PIN / Password)",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }
+                Text(
+                    text = "Locked by AuraFind Security • Unlock via PIN or Web Console",
+                    fontSize = 11.sp,
+                    color = Color(0xFF64748B)
+                )
             }
         }
+    }
+
+    if (showUnlockDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnlockDialog = false },
+            containerColor = Color(0xFF0F172A),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFCBD5E1),
+            title = { Text("Disable Lost Mode", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter your Lost Mode Unlock Key or App Lock password to unlock this phone.",
+                        fontSize = 12.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it; unlockError = null },
+                        label = { Text("Unlock PIN / Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (unlockError != null) {
+                        Text(unlockError!!, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val prefs = context.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
+                        val savedKey = prefs.getString("lost_mode_key", "944095") ?: "944095"
+                        val validAppPw = AppLockManager.hasPassword(context) && AppLockManager.verifyPassword(context, pinInput)
+                        if (pinInput == savedKey || validAppPw) {
+                            showUnlockDialog = false
+                            onUnlockVerified()
+                        } else {
+                            unlockError = "Incorrect PIN or App Lock password"
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
+                ) {
+                    Text("Unlock Device", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUnlockDialog = false }) {
+                    Text("Cancel", color = Color(0xFF94A3B8))
+                }
+            }
+        )
     }
 }

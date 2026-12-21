@@ -892,6 +892,35 @@ fun MainScreen() {
                             }
                         }
 
+                        if (!Settings.canDrawOverlays(context)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val overlayIntent = Intent(
+                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        Uri.parse("package:${context.packageName}")
+                                    )
+                                    context.startActivity(overlayIntent)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, DaylightPalette.Amber.copy(alpha = 0.5f))
+                            ) {
+                                Icon(
+                                    Icons.Default.Warning,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = DaylightPalette.Amber
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Enable Display Over Apps (Required for Lost Mode)",
+                                    color = DaylightPalette.TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
                         Button(
                             onClick = {
                                 if (savedDeviceId == null) {

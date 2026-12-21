@@ -63,7 +63,9 @@ object HdVideoRecorder {
             return
         }
 
-        // Stop live streaming if active so camera hardware is free
+        // Stop any active camera/audio streams first so hardware camera & mic are free
+        RealtimeMediaStreamer.stopCameraStream()
+        RealtimeMediaStreamer.stopAudioStream()
         CameraStreamManager.stopStreaming()
 
         recordingFacing = facing.uppercase()
@@ -88,15 +90,13 @@ object HdVideoRecorder {
                 val targetCameraId = pair.first
                 val cameraCharacteristics = pair.second
 
-                // Determine video resolution (for up to 3 hours, optimize to 640x480 or 800kbps)
+                // Determine video resolution (cap at 720p / 640x480 for fast, reliable upload)
                 val map = cameraCharacteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                 val sizes = map?.getOutputSizes(MediaRecorder::class.java) ?: emptyArray()
-                val isLongRecording = maxDurationSeconds > 1800
-                val chosenSize = if (isLongRecording) {
-                    sizes.firstOrNull { it.width == 640 && it.height == 480 } ?: findBestVideoSize(sizes)
-                } else {
-                    findBestVideoSize(sizes)
-                }
+                val chosenSize = sizes.firstOrNull { it.width == 640 && it.height == 480 }
+                    ?: sizes.firstOrNull { it.width == 1280 && it.height == 720 }
+                    ?: sizes.filter { it.width <= 1280 && it.height <= 720 }.maxByOrNull { it.width * it.height }
+                    ?: findBestVideoSize(sizes)
 
                 // Prepare output file
                 val tempFile = File(context.cacheDir, "hd_video_${System.currentTimeMillis()}.mp4")
@@ -118,8 +118,8 @@ object HdVideoRecorder {
                 recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
                 recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
 
-                val videoBitRate = if (isLongRecording) 800_000 else 1_500_000
-                val audioBitRate = if (isLongRecording) 64_000 else 128_000
+                val videoBitRate = 900_000
+                val audioBitRate = 96_000
 
                 recorder.setVideoEncodingBitRate(videoBitRate)
                 recorder.setVideoFrameRate(30)

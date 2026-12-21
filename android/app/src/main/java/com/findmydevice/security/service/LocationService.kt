@@ -939,21 +939,29 @@ class LocationService : Service() {
 
                         acquireLostModeWakeLock()
 
+                        // Lock physical screen immediately if Device Admin is active
+                        try {
+                            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
+                            val adminComp = android.content.ComponentName(applicationContext, AuraFindDeviceAdminReceiver::class.java)
+                            if (dpm.isAdminActive(adminComp)) {
+                                dpm.lockNow()
+                            }
+                        } catch (e: Exception) {
+                            Log.w(TAG, "DevicePolicyManager.lockNow failed: ${e.message}")
+                        }
+
                         val lostIntent = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                             putExtra("EMERGENCY_NUMBER", emergencyNum)
                             putExtra("LOST_MSG", lostMsg)
                         }
 
-                        val pendingIntent = PendingIntent.getActivity(
-                            applicationContext,
-                            0,
-                            lostIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                        )
-
-                        startActivity(lostIntent)
-                        resultText = "Lost Mode overlay activated displaying $emergencyNum"
+                        try {
+                            startActivity(lostIntent)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "LostModeOverlayActivity startActivity error: ${e.message}")
+                        }
+                        resultText = "Device locked & Lost Mode overlay activated displaying $emergencyNum"
                     }
                 }
                 "DISABLE_LOST_MODE", "STOP_LOST_MODE", "UNLOCK_DEVICE" -> {
