@@ -235,6 +235,12 @@ class LocationService : Service() {
         val svc = apiService ?: setupActiveApiService()
 
         Log.w(TAG, "[PreOffline] Triggering emergency evidence capture ($reason)")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForegroundServiceNotification(
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            )
+        }
         serviceScope.launch(Dispatchers.IO) {
             try {
                 if (!PrivacyManager.isCameraPaused(applicationContext)) {
@@ -924,7 +930,11 @@ class LocationService : Service() {
                         } catch (e: Exception) {
                             if (!payload.isNullOrBlank()) facing = payload
                         }
-                        startForegroundServiceNotification()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            startForegroundServiceNotification(
+                                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                            )
+                        }
                         com.findmydevice.security.util.CameraStreamManager.captureSnapshot(
                             applicationContext,
                             activeService,
