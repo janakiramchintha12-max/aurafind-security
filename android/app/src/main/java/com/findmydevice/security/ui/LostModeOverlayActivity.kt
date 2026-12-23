@@ -84,7 +84,6 @@ class LostModeOverlayActivity : ComponentActivity() {
             setTurnScreenOn(true)
         }
         applyWindowFlags()
-        enforceImmersive()
         acquireActivityWakeLock()
 
         val filter = IntentFilter().apply {
@@ -108,17 +107,30 @@ class LostModeOverlayActivity : ComponentActivity() {
             ?: prefs.getString("lost_mode_msg", null)?.ifBlank { null }
             ?: "This device has been reported LOST or STOLEN.\nAll device features and settings are locked."
 
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                // Block Android 13-16 predictive back gesture completely
+            }
+        })
+
         setContent {
             LostModeKioskScreen(
                 ownerPhone = ownerPhone,
                 lostMessage = lostMessage,
                 onCallOwner = {
                     isDialerLaunched = true
+                    prefs.edit().putLong("lost_mode_call_clicked_at", System.currentTimeMillis()).apply()
+                    com.findmydevice.security.util.LostModeOverlayManager.dismiss(this)
                     try {
-                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$ownerPhone")).apply {
+                        val hasCallPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                            this,
+                            android.Manifest.permission.CALL_PHONE
+                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                        val callIntent = Intent(action, Uri.parse("tel:$ownerPhone")).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        startActivity(dialIntent)
+                        startActivity(callIntent)
                     } catch (e: Exception) {
                         e.printStackTrace()
                     }
@@ -129,19 +141,21 @@ class LostModeOverlayActivity : ComponentActivity() {
                         .remove("lost_mode_phone")
                         .remove("lost_mode_key")
                         .remove("lost_mode_msg")
+                        .remove("lost_mode_call_clicked_at")
                         .apply()
+                    com.findmydevice.security.util.LostModeOverlayManager.dismiss(this)
                     releaseActivityWakeLock()
                     finish()
                 }
             )
         }
+        window.decorView.post { enforceImmersive() }
     }
 
     private fun applyWindowFlags() {
         @Suppress("DEPRECATION")
         window.addFlags(
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-            WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD or
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_FULLSCREEN or
@@ -179,22 +193,24 @@ class LostModeOverlayActivity : ComponentActivity() {
 
     /** Full immersive sticky mode: hides status bar and navigation gestures/bar */
     private fun enforceImmersive() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.let { ctrl ->
-                ctrl.hide(WindowInsets.Type.systemBars())
-                ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.let { ctrl ->
+                    ctrl.hide(WindowInsets.Type.systemBars())
+                    ctrl.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                    or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                )
             }
-        } else {
-            @Suppress("DEPRECATION")
-            window.decorView.systemUiVisibility = (
-                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
-                or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-            )
-        }
+        } catch (_: Exception) {}
     }
 
     private fun relaunchSelf() {
@@ -231,10 +247,7 @@ class LostModeOverlayActivity : ComponentActivity() {
         val prefs = getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
         if (prefs.getBoolean("is_lost_mode", false)) {
             enforceImmersive()
-            if (!hasFocus && !isDialerLaunched) {
-                // Dismiss any system menus or status bar pulls
-                @Suppress("DEPRECATION")
-                sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
+            if (!hasFocus && !isDialerLaunched && !com.findmydevice.security.util.LostModeOverlayManager.isShowing()) {
                 mainHandler.postDelayed({
                     relaunchSelf()
                 }, 150)

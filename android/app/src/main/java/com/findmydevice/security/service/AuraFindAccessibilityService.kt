@@ -56,57 +56,62 @@ class AuraFindAccessibilityService : AccessibilityService() {
 
         // ── 1. STRICT LOST MODE ENFORCEMENT ───────────────────────────────────
         if (isLostMode) {
-            val isDialer = eventPackage.contains("dialer", ignoreCase = true) ||
-                           eventPackage.contains("telecom", ignoreCase = true) ||
-                           eventPackage.contains("incall", ignoreCase = true) ||
-                           eventPackage.contains("phone", ignoreCase = true)
             val isOurApp = eventPackage == packageName
+            val lowerClass = eventClass.lowercase()
+            val callClickAgeMs = System.currentTimeMillis() - prefs.getLong("lost_mode_call_clicked_at", 0L)
+            val isActiveInCallUi = callClickAgeMs in 0..120_000L && (
+                lowerClass.contains("incall") ||
+                eventPackage.contains("telecom", ignoreCase = true) ||
+                eventPackage.contains("incall", ignoreCase = true)
+            )
+            // Block dial pad / contacts / call log — only allow actual In-Call screen after CALL OWNER tap
+            val isDialerBackEscape = (
+                eventPackage.contains("dialer", ignoreCase = true) ||
+                eventPackage.contains("contacts", ignoreCase = true)
+            ) && !lowerClass.contains("incall")
 
             // If system power dialog or power menu appears in lost mode:
             val isPowerDialog = isPowerDialogClass(eventClass) || containsPowerOffKeywords(event)
             if (isPowerDialog) {
                 try {
                     performGlobalAction(GLOBAL_ACTION_BACK)
-                    @Suppress("DEPRECATION")
-                    sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
-                } catch (e: Exception) {}
-
-                val lostIntent = Intent(this, LostModeOverlayActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                    )
-                }
-                startActivity(lostIntent)
+                } catch (_: Exception) {}
+                enforceLostModeLock(prefs)
                 return
             }
 
-            // If notification shade or quick settings is pulled down in lost mode:
+            // Slam shut notification shade & quick settings immediately on pull-down
             if (eventPackage == "com.android.systemui") {
-                val lowerClass = eventClass.lowercase()
-                if (lowerClass.contains("shade") || lowerClass.contains("notification") ||
-                    lowerClass.contains("quicksettings") || lowerClass.contains("panel") ||
-                    lowerClass.contains("expanded")) {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val isKeyguard = km?.isKeyguardLocked == true
+                val isShadeEvent = lowerClass.contains("shade") ||
+                    lowerClass.contains("notification") ||
+                    lowerClass.contains("quicksettings") ||
+                    lowerClass.contains("qs") ||
+                    lowerClass.contains("panel") ||
+                    lowerClass.contains("expanded") ||
+                    (!isKeyguard && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                if (isShadeEvent) {
                     try {
-                        performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                    } catch (e: Exception) {}
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                            performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+                        } else {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                        }
+                    } catch (_: Exception) {}
+                    if (!isKeyguard) {
+                        enforceLostModeLock(prefs)
+                    }
+                    return
                 }
             }
 
-            // If any unauthorized app (not our app, and not the phone dialer) tries to gain foreground:
-            if (!isOurApp && !isDialer && event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                val lostIntent = Intent(this, LostModeOverlayActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                    )
+            // If user leaves active In-Call UI or opens dialpad/contacts/launcher/any other app -> snap lock back instantly
+            if (!isOurApp && !isActiveInCallUi && (isDialerBackEscape || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) {
+                if (isDialerBackEscape) {
+                    prefs.edit().remove("lost_mode_call_clicked_at").apply()
                 }
-                startActivity(lostIntent)
+                enforceLostModeLock(prefs)
             }
             return
         }
@@ -131,8 +136,6 @@ class AuraFindAccessibilityService : AccessibilityService() {
 
                 try {
                     performGlobalAction(GLOBAL_ACTION_BACK)
-                    @Suppress("DEPRECATION")
-                    sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS))
                 } catch (e: Exception) {
                     Log.e(TAG, "Error dismissing system power menu: ${e.message}")
                 }
@@ -189,6 +192,24 @@ class AuraFindAccessibilityService : AccessibilityService() {
             }
         }
         return false
+    }
+
+    private fun enforceLostModeLock(prefs: android.content.SharedPreferences) {
+        val phone = prefs.getString("lost_mode_phone", "9014811203")?.ifBlank { "9014811203" } ?: "9014811203"
+        val msg = prefs.getString("lost_mode_msg", "This device is reported LOST or STOLEN. Please contact the owner.") ?: ""
+        val key = prefs.getString("lost_mode_key", "944095")?.ifBlank { "944095" } ?: "944095"
+        com.findmydevice.security.util.LostModeOverlayManager.show(applicationContext, phone, msg, key)
+        val lostIntent = Intent(this, LostModeOverlayActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+            putExtra("EMERGENCY_NUMBER", phone)
+            putExtra("LOST_MSG", msg)
+        }
+        try { startActivity(lostIntent) } catch (_: Exception) {}
     }
 
     override fun onInterrupt() {

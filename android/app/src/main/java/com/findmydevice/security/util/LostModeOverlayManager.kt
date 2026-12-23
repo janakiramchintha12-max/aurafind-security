@@ -285,24 +285,32 @@ object LostModeOverlayManager {
                 cornerRadius = dp(context, 14).toFloat()
             }
             setOnClickListener {
-                // Temporarily hide overlay for 15s so the phone dialer is usable, then auto-relock
+                val prefs = context.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
+                prefs.edit().putLong("lost_mode_call_clicked_at", System.currentTimeMillis()).apply()
+
+                val hasCallPerm = androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.CALL_PHONE
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+                // Hide full overlay ONLY while direct call is starting; AccessibilityService snaps lock back immediately if leaving call
                 dismiss(context)
                 try {
-                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$ownerPhone")).apply {
+                    val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
+                    val callIntent = Intent(action, Uri.parse("tel:$ownerPhone")).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(dialIntent)
+                    context.startActivity(callIntent)
                 } catch (e: Exception) {
-                    Log.w(TAG, "Dialer launch failed: ${e.message}")
+                    Log.w(TAG, "Direct call launch failed: ${e.message}")
                 }
-                val prefs = context.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
                 val runnable = Runnable {
                     if (prefs.getBoolean("is_lost_mode", false)) {
                         show(context, ownerPhone, lostMessage, unlockKey)
                     }
                 }
                 reExpandRunnable = runnable
-                mainHandler.postDelayed(runnable, 15_000L)
+                mainHandler.postDelayed(runnable, 5_000L)
             }
         }
         card.addView(callBtn, LinearLayout.LayoutParams(
@@ -375,8 +383,13 @@ object LostModeOverlayManager {
                         .remove("lost_mode_phone")
                         .remove("lost_mode_key")
                         .remove("lost_mode_msg")
+                        .remove("lost_mode_call_clicked_at")
                         .apply()
                     dismiss(context)
+                    context.sendBroadcast(
+                        Intent(com.findmydevice.security.ui.LostModeOverlayActivity.ACTION_DISMISS_LOST_MODE)
+                            .setPackage(context.packageName)
+                    )
                 } else {
                     errorText.text = "Incorrect PIN or password"
                     errorText.visibility = View.VISIBLE

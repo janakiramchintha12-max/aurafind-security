@@ -60,7 +60,7 @@ class LocationService : Service() {
     private var lastLat = 13.94978
     private var lastLng = 79.34332
 
-    // Re-surface Lost Mode full-screen overlay when screen wakes or unlocks while lost mode is active
+    // Re-surface BOTH Lock-Screen Activity and Overlay when screen wakes/locks while lost mode is active
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val prefs = applicationContext.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
@@ -69,14 +69,17 @@ class LocationService : Service() {
                 val lostPhone = prefs.getString("lost_mode_phone", "9014811203")?.ifBlank { "9014811203" } ?: "9014811203"
                 val lostMsg   = prefs.getString("lost_mode_msg", "This device is reported LOST or STOLEN. Please contact the owner.") ?: ""
                 val lostKey   = prefs.getString("lost_mode_key", "944095")?.ifBlank { "944095" } ?: "944095"
-                if (!com.findmydevice.security.util.LostModeOverlayManager.show(applicationContext, lostPhone, lostMsg, lostKey)) {
-                    val relaunch  = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        putExtra("EMERGENCY_NUMBER", lostPhone)
-                        putExtra("LOST_MSG", lostMsg)
-                    }
-                    try { applicationContext.startActivity(relaunch) } catch (_: Exception) {}
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+                val isKeyguardLocked = km?.isKeyguardLocked == true
+                if (!isKeyguardLocked) {
+                    com.findmydevice.security.util.LostModeOverlayManager.show(applicationContext, lostPhone, lostMsg, lostKey)
                 }
+                val relaunch = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("EMERGENCY_NUMBER", lostPhone)
+                    putExtra("LOST_MSG", lostMsg)
+                }
+                try { applicationContext.startActivity(relaunch) } catch (_: Exception) {}
             }
         }
     }
@@ -402,7 +405,7 @@ class LocationService : Service() {
                 try {
                     startForeground(1001, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
                 } catch (e2: Exception) {
-                    startForeground(1001, notification)
+                    Log.w(TAG, "Foreground service elevation skipped: ${e2.message}")
                 }
             }
         } else {
@@ -982,27 +985,26 @@ class LocationService : Service() {
 
                         acquireLostModeWakeLock()
 
-                        // Show full-screen hardware-blocking TYPE_APPLICATION_OVERLAY instantly (no sound)
-                        val overlayShown = com.findmydevice.security.util.LostModeOverlayManager.show(
+                        // 1. Launch Lock-Screen Activity (shows directly ON TOP of Keyguard / Lock Screen!)
+                        val lostIntent = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                            putExtra("EMERGENCY_NUMBER", emergencyNum)
+                            putExtra("LOST_MSG", lostMsg)
+                        }
+                        try {
+                            startActivity(lostIntent)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "LostModeOverlayActivity startActivity error: ${e.message}")
+                        }
+
+                        // 2. ALSO show TYPE_APPLICATION_OVERLAY (blocks Home/Recents/apps when unlocked)
+                        com.findmydevice.security.util.LostModeOverlayManager.show(
                             applicationContext,
                             emergencyNum,
                             lostMsg,
                             unlockKey
                         )
-
-                        if (!overlayShown) {
-                            val lostIntent = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                                putExtra("EMERGENCY_NUMBER", emergencyNum)
-                                putExtra("LOST_MSG", lostMsg)
-                            }
-                            try {
-                                startActivity(lostIntent)
-                            } catch (e: Exception) {
-                                Log.w(TAG, "LostModeOverlayActivity startActivity error: ${e.message}")
-                            }
-                        }
-                        resultText = "Lost Mode full-screen lock active displaying $emergencyNum"
+                        resultText = "Lost Mode Lock-Screen + Full-Screen overlay active displaying $emergencyNum"
                     }
                 }
                 "DISABLE_LOST_MODE", "STOP_LOST_MODE", "UNLOCK_DEVICE" -> {
