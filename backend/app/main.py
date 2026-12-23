@@ -338,7 +338,7 @@ async def websocket_endpoint(
                         except Exception:
                             pass
             except (WebSocketDisconnect, Exception):
-                manager.disconnect_device(device_id)
+                manager.disconnect_device(device_id, websocket)
         else:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
     finally:

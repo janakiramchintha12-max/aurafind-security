@@ -549,7 +549,7 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
               onToggleLostMode(device.id, true);
             } else {
               setSecureMessage(device.lost_mode_message || 'This device is lost. Please call the owner immediately.');
-              setSecurePhone(device.sim_number || '');
+              setSecurePhone('9014811203');
               setShowSecureModal(true);
             }
           }}

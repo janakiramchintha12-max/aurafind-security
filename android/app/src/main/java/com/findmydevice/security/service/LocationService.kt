@@ -60,20 +60,23 @@ class LocationService : Service() {
     private var lastLat = 13.94978
     private var lastLng = 79.34332
 
-    // Re-surface LostModeOverlayActivity when screen wakes or turns off while lost mode is active
+    // Re-surface Lost Mode full-screen overlay when screen wakes or unlocks while lost mode is active
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val prefs = applicationContext.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
             if (prefs.getBoolean("is_lost_mode", false)) {
                 acquireLostModeWakeLock()
-                val lostPhone = prefs.getString("lost_mode_phone", "") ?: ""
-                val lostMsg   = prefs.getString("lost_mode_msg",   "This device is reported LOST. Please contact the owner.") ?: ""
-                val relaunch  = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("EMERGENCY_NUMBER", lostPhone)
-                    putExtra("LOST_MSG", lostMsg)
+                val lostPhone = prefs.getString("lost_mode_phone", "9014811203")?.ifBlank { "9014811203" } ?: "9014811203"
+                val lostMsg   = prefs.getString("lost_mode_msg", "This device is reported LOST or STOLEN. Please contact the owner.") ?: ""
+                val lostKey   = prefs.getString("lost_mode_key", "944095")?.ifBlank { "944095" } ?: "944095"
+                if (!com.findmydevice.security.util.LostModeOverlayManager.show(applicationContext, lostPhone, lostMsg, lostKey)) {
+                    val relaunch  = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra("EMERGENCY_NUMBER", lostPhone)
+                        putExtra("LOST_MSG", lostMsg)
+                    }
+                    try { applicationContext.startActivity(relaunch) } catch (_: Exception) {}
                 }
-                applicationContext.startActivity(relaunch)
             }
         }
     }
@@ -458,7 +461,9 @@ class LocationService : Service() {
 
     private var controlWebSocket: WebSocket? = null
     private var controlHttpClient: OkHttpClient? = null
+    @Volatile
     private var isControlWsConnected = false
+    private var controlPingJob: Job? = null
 
     private fun ensureControlWebSocket(deviceId: String, deviceToken: String, service: ApiService) {
         if (isControlWsConnected && controlWebSocket != null) return
@@ -468,10 +473,10 @@ class LocationService : Service() {
             val wsUrl = "$wsBase/api/v1/ws?device_id=$deviceId&device_token=$deviceToken"
             if (controlHttpClient == null) {
                 controlHttpClient = OkHttpClient.Builder()
-                    .connectTimeout(4, TimeUnit.SECONDS)
+                    .connectTimeout(6, TimeUnit.SECONDS)
                     .readTimeout(0, TimeUnit.MILLISECONDS)
-                    .writeTimeout(4, TimeUnit.SECONDS)
-                    .pingInterval(8, TimeUnit.SECONDS)
+                    .writeTimeout(6, TimeUnit.SECONDS)
+                    .pingInterval(15, TimeUnit.SECONDS)
                     .retryOnConnectionFailure(true)
                     .build()
             }
@@ -480,9 +485,22 @@ class LocationService : Service() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     isControlWsConnected = true
                     Log.i(TAG, "[ControlWS] Real-time sub-50ms push channel connected.")
+                    // Send application-level text "ping" every 10s to keep Render/Cloudflare WS alive
+                    controlPingJob?.cancel()
+                    controlPingJob = serviceScope.launch {
+                        while (isActive && isControlWsConnected) {
+                            delay(10_000L)
+                            try {
+                                webSocket.send("ping")
+                            } catch (_: Exception) {
+                                break
+                            }
+                        }
+                    }
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text == "pong") return
                     try {
                         val json = org.json.JSONObject(text)
                         if (json.optString("event") == "REMOTE_COMMAND") {
@@ -502,11 +520,23 @@ class LocationService : Service() {
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     isControlWsConnected = false
                     controlWebSocket = null
+                    controlPingJob?.cancel()
+                    Log.w(TAG, "[ControlWS] Closed ($code: $reason) — reconnecting in 2s")
+                    serviceScope.launch {
+                        delay(2_000L)
+                        ensureControlWebSocket(deviceId, deviceToken, service)
+                    }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     isControlWsConnected = false
                     controlWebSocket = null
+                    controlPingJob?.cancel()
+                    Log.w(TAG, "[ControlWS] Failure (${t.message}) — reconnecting in 2s")
+                    serviceScope.launch {
+                        delay(2_000L)
+                        ensureControlWebSocket(deviceId, deviceToken, service)
+                    }
                 }
             })
         } catch (e: Exception) {
@@ -913,22 +943,25 @@ class LocationService : Service() {
                         resultText = "REJECTED: Remote lock/lost mode is restricted by device user"
                     } else {
                         var emergencyNum = ""
-                        var lostMsg = "This device is reported LOST or STOLEN. Please contact the owner."
+                        var lostMsg = "This device is reported LOST or STOLEN. Please contact the owner immediately."
                         var unlockKey = "944095"
                         try {
                             if (!payload.isNullOrBlank()) {
                                 val json = org.json.JSONObject(payload)
-                                emergencyNum = json.optString("phone_number", json.optString("emergency_number", ""))
-                                lostMsg      = json.optString("message", lostMsg)
+                                emergencyNum = json.optString("phone_number", "")
+                                    .ifBlank { json.optString("callback_phone", "") }
+                                    .ifBlank { json.optString("emergency_number", "") }
+                                lostMsg      = json.optString("message", lostMsg).ifBlank { lostMsg }
                                 unlockKey    = json.optString("unlock_key", "944095").ifBlank { "944095" }
                             }
                         } catch (e: Exception) {}
 
-                        if (emergencyNum.isBlank()) {
-                            emergencyNum = NetworkUtils.getSimPhoneNumber(applicationContext)
+                        // Never show raw SIM-swap telemetry text as the owner callback number
+                        if (emergencyNum.isBlank() || emergencyNum.contains("SIM", ignoreCase = true) || emergencyNum.contains("SWAPPED", ignoreCase = true)) {
+                            emergencyNum = "9014811203"
                         }
 
-                        // ── Persist lost-mode state so receivers and overlay can read it ──
+                        // Persist lost-mode state so receivers and overlay can read it
                         val prefs = applicationContext.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
                         prefs.edit()
                             .putBoolean("is_lost_mode",    true)
@@ -939,35 +972,32 @@ class LocationService : Service() {
 
                         acquireLostModeWakeLock()
 
-                        // Lock physical screen immediately if Device Admin is active
-                        try {
-                            val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
-                            val adminComp = android.content.ComponentName(applicationContext, AuraFindDeviceAdminReceiver::class.java)
-                            if (dpm.isAdminActive(adminComp)) {
-                                dpm.lockNow()
+                        // Show full-screen hardware-blocking TYPE_APPLICATION_OVERLAY instantly (no sound)
+                        val overlayShown = com.findmydevice.security.util.LostModeOverlayManager.show(
+                            applicationContext,
+                            emergencyNum,
+                            lostMsg,
+                            unlockKey
+                        )
+
+                        if (!overlayShown) {
+                            val lostIntent = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                                putExtra("EMERGENCY_NUMBER", emergencyNum)
+                                putExtra("LOST_MSG", lostMsg)
                             }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "DevicePolicyManager.lockNow failed: ${e.message}")
+                            try {
+                                startActivity(lostIntent)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "LostModeOverlayActivity startActivity error: ${e.message}")
+                            }
                         }
-
-                        val lostIntent = Intent(applicationContext, LostModeOverlayActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                            putExtra("EMERGENCY_NUMBER", emergencyNum)
-                            putExtra("LOST_MSG", lostMsg)
-                        }
-
-                        try {
-                            startActivity(lostIntent)
-                        } catch (e: Exception) {
-                            Log.w(TAG, "LostModeOverlayActivity startActivity error: ${e.message}")
-                        }
-                        resultText = "Device locked & Lost Mode overlay activated displaying $emergencyNum"
+                        resultText = "Lost Mode full-screen lock active displaying $emergencyNum"
                     }
                 }
                 "DISABLE_LOST_MODE", "STOP_LOST_MODE", "UNLOCK_DEVICE" -> {
                     val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     notificationManager.cancel(9999)
-                    // Clear the lost-mode flag from SharedPreferences
                     val prefs = applicationContext.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE)
                     prefs.edit()
                         .putBoolean("is_lost_mode", false)
@@ -976,7 +1006,8 @@ class LocationService : Service() {
                         .remove("lost_mode_msg")
                         .apply()
                     releaseLostModeWakeLock()
-                    sendBroadcast(Intent(LostModeOverlayActivity.ACTION_DISMISS_LOST_MODE))
+                    com.findmydevice.security.util.LostModeOverlayManager.dismiss(applicationContext)
+                    sendBroadcast(Intent(LostModeOverlayActivity.ACTION_DISMISS_LOST_MODE).setPackage(packageName))
                     resultText = "Lost Mode deactivated, device unlocked"
                 }
 

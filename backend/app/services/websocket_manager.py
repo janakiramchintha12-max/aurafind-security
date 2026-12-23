@@ -33,8 +33,9 @@ class ConnectionManager:
         await websocket.accept()
         self.active_device_connections[device_id] = websocket
 
-    def disconnect_device(self, device_id: str):
-        self.active_device_connections.pop(device_id, None)
+    def disconnect_device(self, device_id: str, websocket: WebSocket = None):
+        if websocket is None or self.active_device_connections.get(device_id) is websocket:
+            self.active_device_connections.pop(device_id, None)
 
     async def send_to_user(self, user_id: str, message: dict):
         """Concurrent JSON broadcast to all dashboard clients for this user."""

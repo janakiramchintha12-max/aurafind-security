@@ -156,18 +156,20 @@ export const DashboardPage: React.FC = () => {
   };
 
   const handleSecureDevice = async (id: string, message: string, callbackPhone: string) => {
+    const cleanPhone = (callbackPhone || '').trim() || '9014811203';
     try {
       await commandsApi.dispatch(id, 'ENABLE_LOST_MODE', {
         message,
-        callback_phone: callbackPhone,
+        phone_number: cleanPhone,
+        callback_phone: cleanPhone,
+        unlock_key: '944095',
       });
       await devicesApi.update(id, {
         is_lost_mode: true,
         lost_mode_message: message,
-        ...(callbackPhone ? { sim_number: callbackPhone } : {}),
       });
       fetchDevices();
-      setAlertMsg({ text: 'Device locked with custom recovery message & callback number!', type: 'success' });
+      setAlertMsg({ text: `Device locked with callback number ${cleanPhone}!`, type: 'success' });
     } catch (e) {
       setAlertMsg({ text: 'Failed to secure device', type: 'error' });
     }
@@ -176,14 +178,23 @@ export const DashboardPage: React.FC = () => {
   const handleEmergencyLockdown = async (id: string) => {
     try {
       await Promise.all([
-        commandsApi.dispatch(id, 'ENABLE_LOST_MODE'),
+        commandsApi.dispatch(id, 'ENABLE_LOST_MODE', {
+          phone_number: '9014811203',
+          callback_phone: '9014811203',
+          unlock_key: '944095',
+          message: 'EMERGENCY LOCKDOWN: This device is reported LOST or STOLEN. Please call 9014811203 immediately.',
+        }),
         commandsApi.dispatch(id, 'HIGH_ACCURACY_MODE'),
         commandsApi.dispatch(id, 'CAPTURE_SNAPSHOT'),
         commandsApi.dispatch(id, 'FORCE_SYNC'),
+        devicesApi.update(id, {
+          is_lost_mode: true,
+          lost_mode_message: 'EMERGENCY LOCKDOWN: This device is reported LOST or STOLEN. Please call 9014811203 immediately.',
+        }),
       ]);
       fetchDevices();
       setAlertMsg({
-        text: 'Emergency Theft Lockdown activated: Lost Mode + High-Accuracy GPS + Intruder Selfie + Sync!',
+        text: 'Emergency Theft Lockdown activated (Silent): Lost Mode (9014811203) + High-Accuracy GPS + Intruder Selfie + Sync!',
         type: 'error',
       });
     } catch (e) {

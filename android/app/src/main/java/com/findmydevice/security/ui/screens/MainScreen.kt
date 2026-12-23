@@ -91,33 +91,7 @@ fun MainScreen() {
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
 
-    var hasPassword by remember { mutableStateOf(AppLockManager.hasPassword(context)) }
-    var isUnlocked by remember { mutableStateOf(false) }
-
-    // Automatically re-lock whenever the app leaves the foreground
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                isUnlocked = false
-                hasPassword = AppLockManager.hasPassword(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
-    }
-
-    if (!isUnlocked) {
-        AppLockGateScreen(
-            isSetupMode = !hasPassword,
-            onUnlocked = {
-                hasPassword = true
-                isUnlocked = true
-            }
-        )
-        return
-    }
+    var hasUninstallPassword by remember { mutableStateOf(AppLockManager.hasPassword(context)) }
 
     val prefs = remember { context.getSharedPreferences("aurafind_prefs", Context.MODE_PRIVATE) }
     var savedDeviceId by remember { mutableStateOf(prefs.getString("device_id", null)) }
@@ -366,13 +340,6 @@ fun MainScreen() {
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { isUnlocked = false }) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = "Lock App",
-                                    tint = DaylightPalette.TextSecondary
-                                )
-                            }
                             Box {
                                 IconButton(onClick = { showOverflowMenu = true }) {
                                     Icon(
@@ -386,7 +353,7 @@ fun MainScreen() {
                                     onDismissRequest = { showOverflowMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("Change App Password") },
+                                        text = { Text(if (hasUninstallPassword) "Change Uninstall Password" else "Set Uninstall Password") },
                                         onClick = {
                                             showOverflowMenu = false
                                             showChangePasswordDialog = true
@@ -660,15 +627,20 @@ fun MainScreen() {
                         if (!isAdminActive) {
                             Button(
                                 onClick = {
-                                    val component = ComponentName(context, AuraFindDeviceAdminReceiver::class.java)
-                                    val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                                        putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
-                                        putExtra(
-                                            DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                            "Prevents unauthorized removal of AuraFind without your App Lock password."
-                                        )
+                                    if (!AppLockManager.hasPassword(context)) {
+                                        showChangePasswordDialog = true
+                                        Toast.makeText(context, "Set an Uninstall Lock password first", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val component = ComponentName(context, AuraFindDeviceAdminReceiver::class.java)
+                                        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                                            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
+                                            putExtra(
+                                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                                                "Prevents unauthorized removal of AuraFind without your Uninstall Lock password."
+                                            )
+                                        }
+                                        context.startActivity(intent)
                                     }
-                                    context.startActivity(intent)
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(12.dp),
@@ -682,7 +654,14 @@ fun MainScreen() {
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedButton(
-                                    onClick = { showDisableUninstallDialog = true },
+                                    onClick = {
+                                        if (!AppLockManager.hasPassword(context)) {
+                                            showChangePasswordDialog = true
+                                            Toast.makeText(context, "Set an Uninstall Lock password first", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            showDisableUninstallDialog = true
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, DaylightPalette.Rose.copy(alpha = 0.4f))
@@ -1013,13 +992,14 @@ fun MainScreen() {
         )
     }
 
-    // Change Password Dialog
+    // Set / Change Uninstall Password Dialog
     if (showChangePasswordDialog) {
         ChangePasswordDialog(
             onDismiss = { showChangePasswordDialog = false },
             onPasswordChanged = {
+                hasUninstallPassword = AppLockManager.hasPassword(context)
                 showChangePasswordDialog = false
-                Toast.makeText(context, "App Lock password updated", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Uninstall Lock password saved", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -1238,6 +1218,7 @@ private fun ChangePasswordDialog(
     onPasswordChanged: () -> Unit
 ) {
     val context = LocalContext.current
+    val hasExisting = remember { AppLockManager.hasPassword(context) }
     var currentPw by remember { mutableStateOf("") }
     var newPw by remember { mutableStateOf("") }
     var confirmPw by remember { mutableStateOf("") }
@@ -1246,17 +1227,25 @@ private fun ChangePasswordDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = DaylightPalette.Surface,
-        title = { Text("Change App Password", color = DaylightPalette.TextPrimary, fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (hasExisting) "Change Uninstall Password" else "Set Uninstall Password",
+                color = DaylightPalette.TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = currentPw,
-                    onValueChange = { currentPw = it; errorMsg = null },
-                    label = { Text("Current Password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                if (hasExisting) {
+                    OutlinedTextField(
+                        value = currentPw,
+                        onValueChange = { currentPw = it; errorMsg = null },
+                        label = { Text("Current Password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 OutlinedTextField(
                     value = newPw,
                     onValueChange = { newPw = it; errorMsg = null },
@@ -1282,7 +1271,7 @@ private fun ChangePasswordDialog(
             Button(
                 onClick = {
                     when {
-                        !AppLockManager.verifyPassword(context, currentPw) -> errorMsg = "Current password is incorrect"
+                        hasExisting && !AppLockManager.verifyPassword(context, currentPw) -> errorMsg = "Current password is incorrect"
                         newPw.length < 4 -> errorMsg = "New password must be at least 4 characters"
                         newPw != confirmPw -> errorMsg = "New passwords do not match"
                         else -> {
@@ -1293,7 +1282,7 @@ private fun ChangePasswordDialog(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = DaylightPalette.Indigo)
             ) {
-                Text("Update")
+                Text(if (hasExisting) "Update" else "Save")
             }
         },
         dismissButton = {
@@ -1318,14 +1307,14 @@ private fun DisableUninstallLockDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Enter your App Lock password to remove Device Admin protection and allow uninstalling AuraFind.",
+                    text = "Enter your Uninstall Lock password to remove Device Admin protection and allow uninstalling AuraFind.",
                     fontSize = 13.sp,
                     color = DaylightPalette.TextSecondary
                 )
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it; errorMsg = null },
-                    label = { Text("App Lock Password") },
+                    label = { Text("Uninstall Lock Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
