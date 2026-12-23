@@ -218,11 +218,19 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
           }
         });
 
-        decoder.configure({
-          codec: codecToUse,
-          optimizeForLatency: true,
-          hardwareAcceleration: 'prefer-hardware'
-        });
+        try {
+          decoder.configure({
+            codec: codecToUse,
+            optimizeForLatency: true,
+            hardwareAcceleration: 'prefer-hardware'
+          });
+        } catch (_) {
+          decoder.configure({
+            codec: codecToUse,
+            optimizeForLatency: true,
+            hardwareAcceleration: 'no-preference'
+          });
+        }
 
         configuredCodecRef.current = codecToUse;
         videoDecoderRef.current = decoder;
@@ -265,10 +273,27 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
     const wsUrl = `${wsBase}/api/v1/stream/ws?token=${encodeURIComponent(token)}&target_device_id=${deviceId}`;
 
     let ws: WebSocket | null = null;
+    let pingTimer: number | null = null;
     try {
       ws = new WebSocket(wsUrl);
       ws.binaryType = 'arraybuffer';
       binaryWsRef.current = ws;
+
+      ws.onopen = () => {
+        if (pingTimer) window.clearInterval(pingTimer);
+        pingTimer = window.setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            try { ws.send('ping'); } catch (_) {}
+          }
+        }, 10000);
+      };
+
+      ws.onclose = () => {
+        if (pingTimer) {
+          window.clearInterval(pingTimer);
+          pingTimer = null;
+        }
+      };
 
       ws.onmessage = (event) => {
         if (!(event.data instanceof ArrayBuffer)) return;
@@ -424,6 +449,10 @@ export const HardwareStreamPlayer: React.FC<HardwareStreamPlayerProps> = ({
       cleanupEventWs();
       clearInterval(fallbackPollInterval);
       clearInterval(statsInterval);
+      if (pingTimer) {
+        window.clearInterval(pingTimer);
+        pingTimer = null;
+      }
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;

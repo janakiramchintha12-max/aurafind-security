@@ -50,7 +50,7 @@ class StreamHub:
 
     async def register_viewer(self, websocket: WebSocket, user_id: str, device_id: str) -> asyncio.Queue:
         await websocket.accept()
-        q: asyncio.Queue = asyncio.Queue(maxsize=2)
+        q: asyncio.Queue = asyncio.Queue(maxsize=24)
         self.device_viewer_queues.setdefault(device_id, set()).add(q)
         logger.info(f"[StreamHub] Viewer connected: device={device_id} user={user_id}")
         for source_key in [f"{device_id}:01", f"{device_id}:02", f"{device_id}:03"]:

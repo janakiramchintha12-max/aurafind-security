@@ -63,6 +63,7 @@ object RealtimeMediaStreamer {
     private val isWsConnected = AtomicBoolean(false)
     private var webSocket: WebSocket? = null
     private var okHttpClient: OkHttpClient? = null
+    private var wsPingJob: Job? = null
 
     private var screenEncoder: HardwareH264Encoder? = null
     private var screenVirtualDisplay: VirtualDisplay? = null
@@ -119,22 +120,38 @@ object RealtimeMediaStreamer {
             override fun onOpen(ws: WebSocket, response: Response) {
                 isWsConnected.set(true)
                 Log.i(TAG, "[WS] Binary stream connected.")
-                // Force an immediate keyframe so the viewer gets video right away
+                // Force immediate keyframes so viewer gets video right away
                 screenEncoder?.requestSyncFrame()
                 cameraEncoder?.requestSyncFrame()
+                wsPingJob?.cancel()
+                wsPingJob = scope.launch {
+                    while (isActive && isWsConnected.get()) {
+                        delay(10_000L)
+                        try { ws.send("ping") } catch (_: Exception) { break }
+                    }
+                }
             }
             override fun onMessage(ws: WebSocket, bytes: okio.ByteString) {
                 handleIncomingBinaryPacket(bytes.toByteArray())
             }
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
                 isWsConnected.set(false)
+                wsPingJob?.cancel()
             }
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
                 isWsConnected.set(false); webSocket = null
+                wsPingJob?.cancel()
+                if (isCameraStreaming.get() || isScreenMirroring.get() || isAudioStreaming.get()) {
+                    scope.launch { delay(1500L); ensureWebSocketConnected(deviceId, deviceToken) }
+                }
             }
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 isWsConnected.set(false); webSocket = null
+                wsPingJob?.cancel()
                 Log.w(TAG, "[WS] Disconnected: ${t.message}")
+                if (isCameraStreaming.get() || isScreenMirroring.get() || isAudioStreaming.get()) {
+                    scope.launch { delay(1500L); ensureWebSocketConnected(deviceId, deviceToken) }
+                }
             }
         })
     }
@@ -258,6 +275,10 @@ object RealtimeMediaStreamer {
             }
             isScreenMirroring.set(true)
             screenEncoder?.requestSyncFrame()
+            scope.launch {
+                delay(400L); screenEncoder?.requestSyncFrame()
+                delay(900L); screenEncoder?.requestSyncFrame()
+            }
             Log.i(TAG, "[Screen] HW mirror active: ${encWidth}x${encHeight} @ 30fps, 2Mbps CBR")
         } catch (e: Exception) {
             Log.e(TAG, "[Screen] Start error: ${e.message}", e); stopScreenMirrorStream()
@@ -367,6 +388,10 @@ object RealtimeMediaStreamer {
                                     session.setRepeatingRequest(req.build(), null, cameraBgHandler)
                                     isCameraStreaming.set(true)
                                     cameraEncoder?.requestSyncFrame()
+                                    scope.launch {
+                                        delay(350L); cameraEncoder?.requestSyncFrame()
+                                        delay(900L); cameraEncoder?.requestSyncFrame()
+                                    }
                                     Log.i(TAG, "[Camera] HW stream active: $currentCameraFacing ${encWidth}x${encHeight}")
                                 } catch (e: Exception) { Log.e(TAG, "[Camera] Request error: ${e.message}") }
                             }
