@@ -266,10 +266,10 @@ export const DeviceCard: React.FC<DeviceCardProps> = ({ device, onLocate, onRing
         className="mt-2.5 px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-[11px] bg-slate-900/70 hover:bg-slate-800/80 border border-slate-800 hover:border-cyan-500/40 transition-colors cursor-pointer group"
         title="Click to edit SIM numbers"
       >
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Phone className="w-3 h-3 shrink-0 text-cyan-400" />
+        <div className="flex items-start gap-1.5 min-w-0">
+          <Phone className="w-3 h-3 shrink-0 mt-0.5 text-cyan-400" />
           <span className="text-slate-400 font-medium shrink-0">SIM:</span>
-          <span className="font-mono text-slate-200 truncate">
+          <span className="font-mono text-slate-200 break-words leading-snug">
             {device.sim_number
               ? device.sim_number.replace(/⚠️\s*SWAPPED:\s*/gi, '').replace(/\s*\|\s*/g, ' • ')
               : (device.sim_status ? 'Active SIM' : 'No SIM')}

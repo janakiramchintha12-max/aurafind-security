@@ -275,7 +275,7 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
   };
 
   const handleCaptureSnapshot = () => {
-    const canvas = canvasRef.current;
+    const canvas = canvasRef.current || (containerRef.current?.querySelector('canvas') as HTMLCanvasElement | null);
     if (!canvas) return;
     const a = document.createElement('a');
     a.href = canvas.toDataURL('image/jpeg', 0.95);
@@ -410,6 +410,13 @@ export const LiveCameraStreamModal: React.FC<LiveCameraStreamModalProps> = ({ de
                   rotationDegrees={rotationDegrees}
                   isMirrored={isMirrored}
                   className="w-full h-full"
+                  onStatsChange={(s) => {
+                    setDisplayFps(s.fps);
+                    if (s.fps > 0 || s.kbps > 0) {
+                      setHasReceivedFirstFrame(true);
+                      setFrameCount(prev => prev + Math.max(1, s.fps));
+                    }
+                  }}
                 />
               )}
               {streamEngine === 'NATIVE_MJPEG' && (
