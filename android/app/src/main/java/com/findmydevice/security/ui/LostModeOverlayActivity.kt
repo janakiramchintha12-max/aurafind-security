@@ -465,11 +465,6 @@ fun LostModeKioskScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 }
-                Text(
-                    text = "Locked by AuraFind Security • Unlock via PIN or Web Console",
-                    fontSize = 11.sp,
-                    color = Color(0xFF64748B)
-                )
             }
         }
     }

@@ -431,17 +431,6 @@ object LostModeOverlayManager {
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
 
-        val footer = TextView(context).apply {
-            text = "All buttons locked • Unlock via Owner PIN or AuraFind Web Console"
-            setTextColor(Color.parseColor("#64748B"))
-            textSize = 11f
-            gravity = Gravity.CENTER
-        }
-        container.addView(footer, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(context, 12) })
-
         root.addView(container)
         return root
     }
